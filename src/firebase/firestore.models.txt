@@ -3,6 +3,25 @@ users/
     email: "john@example.com"
     role: "Admin"
     familyId: "family123"
+    documents:                      # map keyed by Categories enum (src/utils/types.ts)
+      PERSONAL: [ DocEntry ]
+      PROFESSIONAL: [ DocEntry ]
+      HEALTH: [ DocEntry ]
+      INVESTMENTS: [ DocEntry ]
+      EDUCATIONAL: [ DocEntry ]
+      HOME: [ DocEntry ]
+      MEDICAL: [ DocEntry ]
+      # A category key is created lazily by arrayUnion on its first upload,
+      # so adding a category needs no Firestore migration.
+
+DocEntry:
+  id: "uuid"
+  title: "Blood test report"
+  uploadedAt: "ISO-8601 string"
+  files: [ { name, url, type, size } ]
+
+Firebase Storage path for each file:
+  documents/{uid}/{CATEGORY}/{title}/{fileName}     # e.g. documents/uid123/MEDICAL/...
 
 families/
   family123/

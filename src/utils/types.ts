@@ -10,6 +10,7 @@ export enum Categories {
   INVESTMENTS = 'INVESTMENTS',
   EDUCATIONAL = 'EDUCATIONAL',
   HOME = 'HOME',
+  MEDICAL = 'MEDICAL',
 }
 
 export type PasswordType = {
