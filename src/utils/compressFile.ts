@@ -1,41 +1,20 @@
 /**
- * Client-side compression run before a file is uploaded.
- *
- * Rules (each exists to keep the vault's copy trustworthy):
- * - Images are re-encoded "visually lossless": downscaled only when larger than
- *   MAX_IMAGE_DIMENSION (about 250 dpi for an A4 page), then saved as JPEG at high quality.
- * - PDFs are only rewritten losslessly: uncompressed streams get Flate (zip)
- *   compression and objects are packed into object streams. Page content,
- *   images and fonts are byte-for-byte untouched.
- * - Signed or encrypted PDFs are never touched: rewriting them would
- *   invalidate the signature or fail.
- * - The compressed file is kept only if it is at least MIN_SAVINGS smaller;
- *   on any error the original is uploaded unchanged.
+ * Public entry point for pre-upload compression. Never throws and never
+ * blocks the UI: work runs in a Web Worker, and any failure resolves to the
+ * original file. See compressCore.ts for what is done to each file type.
  */
+import {
+  compressFileUnsafe,
+  isCompressibleImage,
+  isPdf,
+  type CompressionResult,
+} from "./compressCore";
+import type { WorkerRequest, WorkerResponse } from "./compressFile.worker";
 
-const MAX_IMAGE_DIMENSION = 3000;
-const JPEG_QUALITY_FROM_JPEG = 0.85; // source was already lossy
-const JPEG_QUALITY_FROM_LOSSLESS = 0.92; // PNG etc.: often sharp text edges
-const MIN_SAVINGS = 0.1; // keep the result only if >= 10% smaller
-const MIN_IMAGE_BYTES = 150 * 1024; // smaller images aren't worth re-encoding
-const MAX_PDF_BYTES = 50 * 1024 * 1024; // avoid freezing the tab on huge PDFs
+export type { CompressionResult };
 
-/** Image types the browser can decode and that are safe to flatten to JPEG. */
-const COMPRESSIBLE_IMAGE_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/bmp",
-  "image/tiff",
-  "image/heic",
-  "image/heif",
-]);
-
-export interface CompressionResult {
-  file: File;
-  originalSize: number;
-  compressed: boolean;
-}
+/** A file taking longer than this is uploaded uncompressed (and the worker restarted). */
+const WORKER_TIMEOUT_MS = 60_000;
 
 const unchanged = (file: File): CompressionResult => ({
   file,
@@ -43,136 +22,82 @@ const unchanged = (file: File): CompressionResult => ({
   compressed: false,
 });
 
-const isWorthKeeping = (original: number, result: number) =>
-  result <= original * (1 - MIN_SAVINGS);
+let worker: Worker | null = null;
+let workerBroken = false;
+let nextId = 0;
+const pending = new Map<number, (response: WorkerResponse) => void>();
 
-export async function compressFile(file: File): Promise<CompressionResult> {
+function getWorker(): Worker | null {
+  if (workerBroken || typeof Worker === "undefined") return null;
+  if (worker) return worker;
   try {
-    if (isPdf(file)) return await compressPdf(file);
-    if (COMPRESSIBLE_IMAGE_TYPES.has(file.type)) return await compressImage(file);
+    worker = new Worker(new URL("./compressFile.worker.ts", import.meta.url), {
+      type: "module",
+    });
+    worker.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
+      pending.get(data.id)?.(data);
+      pending.delete(data.id);
+    };
+    // The worker script failed to load or crashed: fail every pending job
+    // and stop using workers for this session.
+    worker.onerror = () => {
+      workerBroken = true;
+      resetWorker("worker failed");
+    };
+  } catch {
+    workerBroken = true;
+    return null;
+  }
+  return worker;
+}
+
+function resetWorker(reason: string) {
+  worker?.terminate();
+  worker = null;
+  for (const [id, resolve] of pending) resolve({ id, ok: false, error: reason });
+  pending.clear();
+}
+
+function runInWorker(w: Worker, file: File): Promise<WorkerResponse> {
+  const id = nextId++;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      // A runaway job (pathological PDF): kill it so later files aren't stuck behind it.
+      resetWorker("timeout");
+    }, WORKER_TIMEOUT_MS);
+    pending.set(id, (response) => {
+      clearTimeout(timer);
+      resolve(response);
+    });
+    w.postMessage({ id, file } satisfies WorkerRequest);
+  });
+}
+
+async function runOnMainThread(file: File): Promise<CompressionResult> {
+  try {
+    return await compressFileUnsafe(file);
   } catch (error) {
     console.warn(`Compression skipped for ${file.name}:`, error);
+    return unchanged(file);
   }
+}
+
+export async function compressFile(file: File): Promise<CompressionResult> {
+  if (!isPdf(file) && !isCompressibleImage(file)) return unchanged(file);
+
+  const w = getWorker();
+  if (!w) return runOnMainThread(file); // very old browser: brief freeze, but still works
+
+  const response = await runInWorker(w, file);
+  if (response.ok) {
+    return { file: response.file, originalSize: response.originalSize, compressed: response.compressed };
+  }
+
+  console.warn(`Compression in worker failed for ${file.name}: ${response.error}`);
+  // Older Safari has workers but no OffscreenCanvas: images can still be done
+  // on the main thread. PDF failures (encrypted, corrupt, timeout) would fail
+  // there too, so upload those unchanged instead of freezing the UI for nothing.
+  if (response.error === "worker failed") return runOnMainThread(file); // same path as later files
+  if (isCompressibleImage(file) && response.error !== "timeout") return runOnMainThread(file);
   return unchanged(file);
-}
-
-const isPdf = (file: File) =>
-  file.type === "application/pdf" || /\.pdf$/i.test(file.name);
-
-// ---------------------------------------------------------------- images ---
-
-async function compressImage(file: File): Promise<CompressionResult> {
-  if (file.size < MIN_IMAGE_BYTES) return unchanged(file);
-
-  // Throws for formats the browser can't decode (e.g. HEIC on desktop
-  // Chrome); compressFile then falls back to the original.
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  try {
-    const scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(bitmap.width, bitmap.height));
-    const width = Math.round(bitmap.width * scale);
-    const height = Math.round(bitmap.height * scale);
-
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return unchanged(file);
-
-    // JPEG has no transparency: put transparent areas on white, not black.
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, width, height);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(bitmap, 0, 0, width, height);
-
-    const quality =
-      file.type === "image/jpeg" ? JPEG_QUALITY_FROM_JPEG : JPEG_QUALITY_FROM_LOSSLESS;
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", quality)
-    );
-    canvas.width = canvas.height = 0; // release memory promptly (iOS Safari)
-
-    if (!blob || !isWorthKeeping(file.size, blob.size)) return unchanged(file);
-
-    const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";
-    return {
-      file: new File([blob], name, { type: "image/jpeg", lastModified: file.lastModified }),
-      originalSize: file.size,
-      compressed: true,
-    };
-  } finally {
-    bitmap.close();
-  }
-}
-
-// ------------------------------------------------------------------ PDFs ---
-
-async function compressPdf(file: File): Promise<CompressionResult> {
-  if (file.size > MAX_PDF_BYTES) return unchanged(file);
-
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const optimized = await optimizePdfBytes(bytes);
-  if (!optimized || !isWorthKeeping(bytes.length, optimized.length)) return unchanged(file);
-
-  return {
-    file: new File([optimized as BlobPart], file.name, {
-      type: "application/pdf",
-      lastModified: file.lastModified,
-    }),
-    originalSize: file.size,
-    compressed: true,
-  };
-}
-
-/** Quick check on the raw bytes: signature dictionaries carry /ByteRange. */
-function rawBytesLookSigned(bytes: Uint8Array): boolean {
-  const text = new TextDecoder("latin1").decode(bytes);
-  return /\/ByteRange\s*\[/.test(text) || /\/Type\s*\/Sig\b/.test(text);
-}
-
-/**
- * Lossless PDF rewrite. Returns null when the PDF must not be touched
- * (signed, encrypted, unparsable).
- * Exported separately so it can be tested without browser APIs.
- */
-export async function optimizePdfBytes(bytes: Uint8Array): Promise<Uint8Array | null> {
-  if (rawBytesLookSigned(bytes)) return null;
-
-  const { PDFDocument, PDFDict, PDFName, PDFRawStream } = await import("pdf-lib");
-
-  // Throws EncryptedPDFError for encrypted files: caller keeps the original.
-  const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
-  const context = pdf.context;
-
-  // Signatures can hide inside compressed object streams, invisible to the
-  // raw byte check; once parsed they are plain dictionaries.
-  const acroForm = pdf.catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
-  if (acroForm?.get(PDFName.of("SigFlags"))) return null;
-
-  for (const [ref, obj] of context.enumerateIndirectObjects()) {
-    const dict = obj instanceof PDFDict ? obj : obj instanceof PDFRawStream ? obj.dict : null;
-    if (!dict) continue;
-    if (dict.get(PDFName.of("ByteRange")) || dict.get(PDFName.of("Type")) === PDFName.of("Sig")) {
-      return null;
-    }
-
-    // Deflate streams that were stored uncompressed: same bytes after decode.
-    if (obj instanceof PDFRawStream && !dict.has(PDFName.of("Filter"))) {
-      if (dict.get(PDFName.of("Type")) === PDFName.of("Metadata")) continue; // XMP should stay readable
-      const deflated = await deflate(obj.contents);
-      if (deflated.length >= obj.contents.length) continue;
-      const newDict = dict.clone(context);
-      newDict.set(PDFName.of("Filter"), PDFName.of("FlateDecode"));
-      newDict.set(PDFName.of("Length"), context.obj(deflated.length));
-      newDict.delete(PDFName.of("DecodeParms"));
-      context.assign(ref, PDFRawStream.of(newDict, deflated));
-    }
-  }
-  return pdf.save({ useObjectStreams: true, addDefaultPage: false, updateFieldAppearances: false });
-}
-
-/** zlib-wrapped deflate, which is exactly what PDF's FlateDecode expects. */
-async function deflate(data: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([data as BlobPart]).stream().pipeThrough(new CompressionStream("deflate"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
 }

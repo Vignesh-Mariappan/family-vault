@@ -17,7 +17,31 @@ const uniqueName = (name: string, taken: Set<string>) => {
   return candidate;
 };
 
-export const uploadDocument = async (
+/** Uploads continue in the background after the drawer closes; closing the
+ *  tab would silently drop them, so ask the browser to confirm first. */
+let uploadsInFlight = 0;
+const warnBeforeUnload = (e: BeforeUnloadEvent) => {
+  e.preventDefault();
+  e.returnValue = ""; // required by some browsers to show the prompt
+};
+const trackUpload = async <T>(work: () => Promise<T>): Promise<T> => {
+  if (uploadsInFlight++ === 0) window.addEventListener("beforeunload", warnBeforeUnload);
+  try {
+    return await work();
+  } finally {
+    if (--uploadsInFlight === 0) window.removeEventListener("beforeunload", warnBeforeUnload);
+  }
+};
+
+export const uploadDocument = (
+  userId: string,
+  category: string,
+  title: string,
+  files: File[],
+  compress = false
+) => trackUpload(() => uploadDocumentNow(userId, category, title, files, compress));
+
+const uploadDocumentNow = async (
   userId: string,
   category: string, // Categories value or a custom category id
   title: string,
