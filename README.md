@@ -24,6 +24,23 @@ npm run demo        # http://localhost:5173, a fictional family, nothing leaves 
 
 Demo mode swaps Firebase for the in-memory fake the tests use (`vite.demo.config.ts`, `demo/`). Add `?login` to the URL to see the sign-in screen.
 
+## Invitation emails
+
+When an Admin invites someone (Profile → Invite family), the address is saved to the family's invites and an HTML invitation is emailed to it from **familyvaultapp@gmail.com** by the Vercel Function `api/send-invite.ts`. The invitee joins the family automatically the first time they sign in with Google using that address. If the email fails, the invite still stands; the Admin sees a warning and can use **Resend Invite** in *Vault Invites*.
+
+One-time setup:
+
+1. On the `familyvaultapp@gmail.com` Google account, turn on **2-Step Verification**, then create an **App password** (Google Account → Security → App passwords). Gmail does not allow SMTP with the normal password.
+2. In Vercel → Project → Settings → Environment Variables, add (Production, and Preview if you test there):
+   * `GMAIL_USER` = `familyvaultapp@gmail.com`
+   * `GMAIL_APP_PASSWORD` = the 16-character app password
+   * `APP_URL` = the address the email links to, e.g. `https://family-vault-nine.vercel.app` (optional: defaults to the Vercel production domain)
+3. Redeploy.
+
+The function only sends when the request carries a valid Firebase ID token of an **Admin**, and only to an address already in **that Admin's family** invites (it reads Firestore with the caller's own token, so your security rules apply). It cannot be used to email arbitrary addresses. A personal Gmail account can send roughly 500 emails a day.
+
+`npm run dev` has no `/api`, so inviting there saves the invite and shows the "email couldn't be sent" warning; `npm run demo` pretends the email was sent. Use `vercel dev` to run the function locally.
+
 ## Install on your phone (PWA)
 
 FamilyVault is an installable web app. It needs to be served over HTTPS (any Vercel deployment is).

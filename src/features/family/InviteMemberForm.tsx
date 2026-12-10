@@ -24,8 +24,9 @@ export default function InviteMemberForm({ familyId }: { familyId: string | unde
     if (!valid || !familyId || sending) return;
     setSending(true);
     try {
-      await inviteMember(email, familyId);
-      toast.success("Success! Family member invited! 🎉");
+      const { emailed } = await inviteMember(email, familyId);
+      if (emailed) toast.success(`Invitation sent to ${email.toLowerCase()} 🎉`);
+      else toast.warning("Family member invited, but the email couldn't be sent. Use “Resend Invite” in Vault Invites, or tell them to sign in with this address.");
       setEmail("");
       setTouched(false);
     } catch (error) {

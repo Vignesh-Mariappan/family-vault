@@ -321,6 +321,7 @@ export const auth = {
     return { user };
   },
   signOut: async () => setUser(null),
+  getIdToken: async (user: FakeUser) => `fake-id-token:${user.uid}`,
 };
 
 export const authControl = { setUser };

@@ -78,7 +78,7 @@ export default function ProfilePage() {
         </Panel>
       </div>
 
-      <Panel title="Invite family" description="They join your vault the first time they sign in with this email." delay={140}>
+      <Panel title="Invite family" description="We email them a link. They join your vault the first time they sign in with Google using this address." delay={140}>
         <InviteMemberForm familyId={user?.familyId} />
       </Panel>
 
