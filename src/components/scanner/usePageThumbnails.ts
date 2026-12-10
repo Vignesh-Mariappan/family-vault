@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { effectiveQuad, renderThumbnail, type ScanPage } from "@/utils/scan/scanPages";
 
-const signature = (page: ScanPage, removeBackground: boolean) =>
-  `${page.rotation}|${JSON.stringify(effectiveQuad(page, removeBackground))}`;
+const signature = (page: ScanPage, removeBackground: boolean, enhance: boolean) =>
+  `${page.rotation}|${enhance}|${JSON.stringify(effectiveQuad(page, removeBackground))}`;
 
 /**
  * Object URLs of each page as it will be saved (cropped and rotated).
  * Rendered one at a time, only for pages whose crop or rotation changed;
  * URLs of replaced or removed pages are revoked.
  */
-export function usePageThumbnails(pages: ScanPage[], removeBackground: boolean) {
+export function usePageThumbnails(pages: ScanPage[], removeBackground: boolean, enhance: boolean) {
   const [urls, setUrls] = useState<Record<string, string>>({});
   const rendered = useRef(new Map<string, { sig: string; url: string }>());
   const generation = useRef(0);
@@ -30,11 +30,11 @@ export function usePageThumbnails(pages: ScanPage[], removeBackground: boolean) 
 
     void (async () => {
       for (const page of pages) {
-        const sig = signature(page, removeBackground);
+        const sig = signature(page, removeBackground, enhance);
         if (cache.get(page.id)?.sig === sig) continue;
         let blob: Blob;
         try {
-          blob = await renderThumbnail(page, removeBackground);
+          blob = await renderThumbnail(page, removeBackground, enhance);
         } catch (error) {
           console.error("Thumbnail failed:", error);
           continue;
@@ -46,7 +46,7 @@ export function usePageThumbnails(pages: ScanPage[], removeBackground: boolean) 
         setUrls(Object.fromEntries([...cache].map(([id, e]) => [id, e.url])));
       }
     })();
-  }, [pages, removeBackground]);
+  }, [pages, removeBackground, enhance]);
 
   // Revoke everything when the scanner unmounts.
   useEffect(() => {

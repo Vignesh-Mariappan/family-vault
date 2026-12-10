@@ -29,7 +29,7 @@ import {
   DEFAULT_CATEGORY_OPTIONS,
   findCategoryOption,
 } from "@/utils/scan/categoryOptions";
-import { effectiveQuad, MAX_SCAN_PAGES, type ScanOutputFormat, type ScanPage } from "@/utils/scan/scanPages";
+import { effectiveQuad, MAX_SCAN_PAGES, prefetchPages, type ScanOutputFormat, type ScanPage } from "@/utils/scan/scanPages";
 import type { Quad } from "@/utils/scan/geometry";
 import type { CustomCategory } from "@/utils/types";
 
@@ -42,6 +42,7 @@ export interface ScanSaveRequest {
   category: CategoryChoice;
   format: ScanOutputFormat;
   removeBackground: boolean;
+  enhance: boolean;
 }
 
 export interface SaveStatus {
@@ -60,6 +61,7 @@ const NEW_CATEGORY = "__new__";
 export const DOCUMENT_TITLE_MAX_LENGTH = 100;
 
 const PREF_REMOVE_BACKGROUND = "scannerRemoveBackground";
+const PREF_ENHANCE = "scannerEnhance";
 const PREF_FORMAT = "scannerOutputFormat";
 const PREF_CATEGORY = "scannerLastCategory";
 
@@ -102,6 +104,8 @@ export function DocumentScanner({
   onDiscard: () => void;
 }) {
   const [removeBackground, setRemoveBackground] = useState(() => readPref(PREF_REMOVE_BACKGROUND) === "true");
+  // On unless turned off: documents are the common case, and the preview shows the result.
+  const [enhance, setEnhance] = useState(() => readPref(PREF_ENHANCE) !== "false");
   const [format, setFormat] = useState<ScanOutputFormat>(() => (readPref(PREF_FORMAT) === "images" ? "images" : "pdf"));
   const [title, setTitle] = useState("");
   const [categoryKey, setCategoryKey] = useState<string>(() => readPref(PREF_CATEGORY) ?? DEFAULT_CATEGORY_OPTIONS[0].key);
@@ -113,7 +117,14 @@ export function DocumentScanner({
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const saving = status !== null;
-  const thumbnails = usePageThumbnails(pages, removeBackground);
+  const thumbnails = usePageThumbnails(pages, removeBackground, enhance);
+
+  // Process pages in the background while the user reviews and types, so
+  // Save mostly just uploads. Debounced: a burst of edits costs one run.
+  useEffect(() => {
+    const timer = setTimeout(() => prefetchPages(open ? pages : [], removeBackground, enhance), open ? 700 : 0);
+    return () => clearTimeout(timer);
+  }, [open, pages, removeBackground, enhance]);
 
   // A remembered category that is unknown (deleted, or custom categories
   // still loading) shows as the first one. Derived rather than written back,
@@ -170,6 +181,11 @@ export function DocumentScanner({
     writePref(PREF_REMOVE_BACKGROUND, String(on));
   };
 
+  const handleEnhance = (on: boolean) => {
+    setEnhance(on);
+    writePref(PREF_ENHANCE, String(on));
+  };
+
   const handleFormat = (value: ScanOutputFormat) => {
     setFormat(value);
     writePref(PREF_FORMAT, value);
@@ -191,7 +207,7 @@ export function DocumentScanner({
       : { kind: "existing", key: selectedKey };
     try {
       await onSave(
-        { title: trimmedTitle, category, format, removeBackground },
+        { title: trimmedTitle, category, format, removeBackground, enhance },
         {
           onStatus: setStatus,
           onCategoryCreated: (key) => {
@@ -311,6 +327,23 @@ export function DocumentScanner({
                     {pagesWithoutEdge === 1 ? "1 page needs" : `${pagesWithoutEdge} pages need`} the corners set by hand.
                   </span>
                 )}
+              </span>
+            </label>
+
+            <label className="flex items-start gap-3 rounded-lg border p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 cursor-pointer accent-indigo-600"
+                checked={enhance}
+                disabled={saving}
+                onChange={(e) => handleEnhance(e.target.checked)}
+              />
+              <span className="text-sm">
+                Enhance for documents
+                <span className="block text-xs text-muted-foreground">
+                  Whiter paper, no shadows, sharper text, and a much smaller file. Turn off for photos and
+                  colourful cards, which it lightens.
+                </span>
               </span>
             </label>
           </section>

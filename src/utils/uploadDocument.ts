@@ -168,13 +168,31 @@ const uploadWithProgress = (
   });
 
 /**
- * Compresses (optionally) and uploads files one by one into `folder`,
- * reporting per-file progress. Every path is pushed to `uploadedPaths`
- * before its upload starts, so the caller can clean up on failure.
+ * Something to upload: a File, or a file still being produced (e.g. a
+ * scanned page being processed), so uploading can start before every file
+ * is ready.
+ */
+export type UploadSource =
+  | File
+  | { name: string; /** Size used for progress until the file exists. */ estimatedSize: number; load: () => Promise<File> };
+
+/** Files uploaded at the same time: hides per-request latency on mobile without starving any one upload. */
+const UPLOAD_CONCURRENCY = 3;
+
+const sourceName = (s: UploadSource) => s.name;
+const sourceSize = (s: UploadSource) => (s instanceof File ? s.size : s.estimatedSize);
+
+/**
+ * Compresses (optionally) and uploads files into `folder`, up to
+ * UPLOAD_CONCURRENCY at a time, reporting per-file progress. Results keep
+ * the input order. Every path is pushed to `uploadedPaths` before its upload
+ * starts, so the caller can clean up on failure; on the first failure no
+ * new file is started, and the ones already running are awaited (so their
+ * paths are known) before the error is thrown.
  */
 const uploadFiles = async (
   folder: string,
-  files: File[],
+  sources: UploadSource[],
   {
     compress,
     takenNames,
@@ -191,11 +209,11 @@ const uploadFiles = async (
     onProgress?: (files: FileUploadProgress[]) => void;
   }
 ): Promise<{ uploadedFiles: StoredFile[]; bytesSaved: number }> => {
-  const progress: FileUploadProgress[] = files.map((f) => ({
-    name: f.name,
+  const progress: FileUploadProgress[] = sources.map((s) => ({
+    name: sourceName(s),
     status: "waiting",
     bytesTransferred: 0,
-    totalBytes: f.size,
+    totalBytes: sourceSize(s),
   }));
   const emit = () => onProgress?.(progress.map((p) => ({ ...p })));
   const report = (i: number, patch: Partial<FileUploadProgress>) => {
@@ -204,57 +222,68 @@ const uploadFiles = async (
   };
   emit();
 
-  const uploadedFiles: StoredFile[] = [];
+  const results: StoredFile[] = new Array(sources.length);
   let bytesSaved = 0;
-  let current = 0;
-  try {
-    for (; current < files.length; current++) {
-      const i = current;
-      const original = files[i];
+  let next = 0;
+  let failure: { error: unknown } | null = null;
 
-      let file = original;
-      let compressed = false;
-      if (compress) {
-        report(i, { status: "compressing" });
-        const result = await compressFile(original);
-        file = result.file;
-        compressed = result.compressed;
-      }
-      const name = uniqueName(file.name, takenNames);
-      report(i, { name, status: "uploading", totalBytes: file.size });
-
-      const path = `${folder}/${storageName(name)}`;
-      const fileRef = ref(storage, path);
-      // Record the path before uploading: a failure late in the upload can
-      // still leave a finished object behind on the server.
-      uploadedPaths.push(path);
-      await uploadWithProgress(fileRef, file, (bytesTransferred, totalBytes) =>
-        report(i, { bytesTransferred, totalBytes })
-      );
-      const url = await getDownloadURL(fileRef);
-      report(i, { status: "done", bytesTransferred: file.size });
-
-      bytesSaved += original.size - file.size;
-      uploadedFiles.push({
-        name,
-        url,
-        type: file.type,
-        size: file.size,
-        ...(compressed && { originalSize: original.size }),
-      });
+  const uploadOne = async (i: number) => {
+    const source = sources[i];
+    report(i, { status: "compressing" });
+    const original = source instanceof File ? source : await source.load();
+    let file = original;
+    let compressed = false;
+    if (compress) {
+      const result = await compressFile(original);
+      file = result.file;
+      compressed = result.compressed;
     }
-  } catch (error) {
-    if (current < files.length) report(current, { status: "failed" });
-    throw error;
-  }
-  return { uploadedFiles, bytesSaved };
+    if (failure) return; // another file failed meanwhile: don't start uploading this one
+    const name = uniqueName(file.name, takenNames);
+    report(i, { name, status: "uploading", totalBytes: file.size });
+
+    const path = `${folder}/${storageName(name)}`;
+    const fileRef = ref(storage, path);
+    // Record the path before uploading: a failure late in the upload can
+    // still leave a finished object behind on the server.
+    uploadedPaths.push(path);
+    await uploadWithProgress(fileRef, file, (bytesTransferred, totalBytes) =>
+      report(i, { bytesTransferred, totalBytes })
+    );
+    const url = await getDownloadURL(fileRef);
+    report(i, { status: "done", bytesTransferred: file.size });
+
+    bytesSaved += original.size - file.size;
+    results[i] = {
+      name,
+      url,
+      type: file.type,
+      size: file.size,
+      ...(compressed && { originalSize: original.size }),
+    };
+  };
+
+  const lane = async () => {
+    while (!failure && next < sources.length) {
+      const i = next++;
+      try {
+        await uploadOne(i);
+      } catch (error) {
+        report(i, { status: "failed" });
+        failure ??= { error };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, sources.length) }, lane));
+  if (failure) throw (failure as { error: unknown }).error;
+  return { uploadedFiles: results, bytesSaved };
 };
 
 export const uploadDocument = (
   userId: string,
   category: string, // Categories value or a custom category id
   title: string,
-  files: File[],
+  files: UploadSource[],
   options: UploadOptions = {}
 ) => trackUpload(() => uploadDocumentNow(userId, category, title, files, options));
 
@@ -262,7 +291,7 @@ const uploadDocumentNow = async (
   userId: string,
   category: string,
   title: string,
-  files: File[],
+  files: UploadSource[],
   { compress = false, onProgress }: UploadOptions
 ): Promise<UploadResult> => {
   if (!files || files.length === 0) throw new Error("No files selected");
