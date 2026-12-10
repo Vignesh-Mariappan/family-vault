@@ -1,8 +1,10 @@
 import React, { useRef } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { Toaster } from "sonner";
 import Footer from "./components/Footer";
 import Header from "./components/Header"; // Adjust the import path as needed
+import { ScanFooter } from "./components/scanner/ScanFooter";
+import { useIsMobile } from "./hooks/useIsMobile";
 
 interface LayoutProps {
   children?: React.ReactNode;
@@ -10,6 +12,9 @@ interface LayoutProps {
 
 const Layout: React.FC<LayoutProps> = () => {
   const mainRef = useRef<HTMLDivElement | null>(null);
+  const { pathname } = useLocation();
+  const isMobile = useIsMobile();
+  const isProfile = pathname.replace(/\/+$/, "") === "/profile";
 
   return (
     <div
@@ -22,8 +27,8 @@ const Layout: React.FC<LayoutProps> = () => {
         {/* Main content will be rendered here */}
         <Outlet context={{mainRef}} />
       </main>
-      <div className={`border-b`} />
-      <Footer />
+      {/* Copyright only on the profile page; elsewhere phones get the scan button. */}
+      {isProfile ? <Footer /> : isMobile ? <ScanFooter /> : null}
     </div>
   );
 };
