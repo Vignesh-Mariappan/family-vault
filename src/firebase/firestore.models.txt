@@ -3,6 +3,24 @@ users/
     email: "john@example.com"
     role: "Admin"
     familyId: "family123"
+    customCategories:               # categories this user created (Add Category); theirs alone
+      - id: "c_3f9a..."             # generated; used as the documents key and Storage folder
+        title: "Insurance"          # 1-20 chars, unique per user, can't reuse a built-in label
+        icon: "ShieldCheck"         # key of CATEGORY_ICONS (src/utils/categoryIcons.ts)
+        createdAt: "ISO-8601 string"
+    documents:                      # map: category key -> [ DocEntry ]
+      PERSONAL | PROFESSIONAL | HEALTH | INVESTMENTS | EDUCATIONAL | HOME: [ DocEntry ]
+      c_3f9a...: [ DocEntry ]       # one key per custom category id
+      # Keys are created lazily by arrayUnion on the first upload.
+
+DocEntry:
+  id: "uuid"
+  title: "Policy 2026"
+  uploadedAt: "ISO-8601 string"
+  files: [ { name, url, type, size } ]
+
+Firebase Storage path for each file:
+  documents/{uid}/{categoryKey}/{title}/{fileName}
 
 families/
   family123/

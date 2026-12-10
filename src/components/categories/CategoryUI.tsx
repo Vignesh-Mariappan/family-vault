@@ -27,7 +27,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { db, storage } from "@/firebase/firebase";
-import { Categories } from "@/utils/types";
 import { uploadDocument } from "@/utils/uploadDocument"; // ✅ util function
 import { formatBytes, getUserName } from "@/utils/utils";
 import { saveAs } from "file-saver";
@@ -56,11 +55,14 @@ import { TypographyH2 } from '../ui/TypographyH2'
 import { useCategoryDocuments } from "@/hooks/useCategoryDocuments";
 
 interface CategoryUIProps {
-  category: Categories;
+  /** Firestore key under users/{uid}.documents: a Categories value or a custom category id */
+  category: string;
   title: string;
+  /** Word used in the empty state; defaults to the category key */
+  emptyStateLabel?: string;
 }
 
-const CategoryUI: React.FC<CategoryUIProps> = ({ category, title }) => {
+const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabel }) => {
   const { memberid } = useParams<{ memberid: string }>();
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const { users } = useFamily();
@@ -183,7 +185,7 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title }) => {
     if (!memberid) return;
 
     try {
-      await uploadDocument(memberid, Categories?.[category], title, files);
+      await uploadDocument(memberid, category, title, files);
       setDrawerOpen(false);
       toast.success("Your document is safe in the vault! 🚀");
     } catch (error) {
@@ -474,7 +476,7 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title }) => {
           <div className="flex flex-col items-center justify-center py-8 bg-muted rounded-lg border border-dashed border-gray-300">
             <FileText className="h-8 w-8 text-muted-foreground mb-2" />
             <p className="text-muted-foreground text-base font-medium">
-              No {category.toLowerCase()} documents uploaded yet.
+              No {emptyStateLabel ?? category.toLowerCase()} documents uploaded yet.
             </p>
           </div>
         )}
