@@ -1,52 +1,22 @@
 import { Button } from "@/components/ui/button";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { Separator } from "@/components/ui/separator";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { db, storage } from "@/firebase/firebase";
-import { uploadDocument } from "@/utils/uploadDocument"; // ✅ util function
+  deleteDocument,
+  EDIT_IN_PROGRESS_MESSAGE,
+  EMPTY_DOCUMENT_MESSAGE,
+  getActiveEdit,
+  updateDocument,
+  uploadDocument,
+  type DocumentEdit,
+  type StoredDocument,
+} from "@/utils/uploadDocument";
 import { formatBytes, getUserName } from "@/utils/utils";
-import { saveAs } from "file-saver";
-import { doc, updateDoc } from "firebase/firestore";
-import { deleteObject, getMetadata, ref } from "firebase/storage";
-import JSZip from "jszip";
-import {
-  ChevronLeft,
-  ChevronRight,
-  CloudDownload,
-  Download,
-  Eye,
-  FileText,
-  Trash2,
-  Upload,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText, Upload } from "lucide-react";
 import React, { useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { UploadDrawer } from "../UploadDrawer";
+import { EditDocumentDrawer } from "../EditDocumentDrawer";
 import { UploadProgressToast } from "../UploadProgressToast";
 import { SearchInput } from "../SearchInput";
 import { usePagination } from "@/hooks/usePagination";
@@ -54,6 +24,16 @@ import { useFamily } from "@/context/FamilyContext";
 import { motion } from "framer-motion";
 import { TypographyH2 } from '../ui/TypographyH2'
 import { useCategoryDocuments } from "@/hooks/useCategoryDocuments";
+import { useAuthState } from "react-firebase-hooks/auth";
+import { auth } from "@/firebase/firebase";
+import { useActiveDocumentEdit } from "@/hooks/useActiveDocumentEdit";
+import { ViewModeToggle } from "../documents/ViewModeToggle";
+import { DocumentGridView, DocumentListView, DocumentTableView } from "../documents/DocumentViews";
+import {
+  readDocumentViewMode,
+  saveDocumentViewMode,
+  type DocumentViewMode,
+} from "@/utils/documentView";
 
 interface CategoryUIProps {
   /** Firestore key under users/{uid}.documents: a Categories value or a custom category id */
@@ -63,130 +43,94 @@ interface CategoryUIProps {
   emptyStateLabel?: string;
 }
 
+// Sonner sizes the title to its text; stretch it so progress bars span the toast.
+const progressToastStyle = { duration: Infinity, classNames: { content: "flex-1 min-w-0", title: "w-full" } };
+
 const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabel }) => {
   const { memberid } = useParams<{ memberid: string }>();
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const { users } = useFamily();
   const userDisplayName = getUserName(memberid, users);
-  const {docs, userData} = useCategoryDocuments(memberid, category);
-   
-  const [search, setSearch] = React.useState("");
-  
-  const filteredDocs = React.useMemo(() => {
-    if (!docs) return [];
-    if (!search) return docs;
-    const q = search.toLowerCase();
-    return docs.filter((d: any) => (d?.title || "").toLowerCase().includes(q)).sort((doc1, doc2) => doc1.title.localeCompare(doc2.title));
-  }, [docs, search]);
+  const { docs } = useCategoryDocuments(memberid, category);
+  const activeEditId = useActiveDocumentEdit();
+  // Only the owner may change their documents: Firestore rules let a user
+  // write their own record only, so for anyone else (Admins included) Edit
+  // and Delete would just fail. Viewing and downloading stay available.
+  const [loggedInUser] = useAuthState(auth);
+  const canModify = !!loggedInUser && !!memberid && loggedInUser.uid === memberid;
 
+  const [viewMode, setViewMode] = React.useState<DocumentViewMode>(readDocumentViewMode);
+  const handleViewModeChange = (mode: DocumentViewMode) => {
+    setViewMode(mode);
+    saveDocumentViewMode(mode);
+  };
+
+  // The drawer keeps the document while it animates closed; editOpen drives it.
+  const [editOpen, setEditOpen] = React.useState(false);
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [editingSnapshot, setEditingSnapshot] = React.useState<StoredDocument | null>(null);
+  // Follow live updates of the document being edited (e.g. from another tab).
+  const editingDoc = React.useMemo(
+    () => (docs as StoredDocument[] | null)?.find((d) => d.id === editingId) ?? editingSnapshot,
+    [docs, editingId, editingSnapshot]
+  );
+
+  const [search, setSearch] = React.useState("");
+
+  const filteredDocs = React.useMemo(() => {
+    const all: StoredDocument[] = docs ?? [];
+    const q = search.toLowerCase();
+    return all
+      .filter((d) => !q || (d?.title || "").toLowerCase().includes(q))
+      .sort((a, b) => (a.title || "").localeCompare(b.title || ""));
+  }, [docs, search]);
 
   const { page, setPage, pageCount, paginatedData: paginatedDocs } = usePagination(filteredDocs, 10)
 
   // Reset to first page if search changes
   useEffect(() => {
     setPage(1);
-  }, [search]);
+  }, [search, setPage]);
 
-  const handleDeleteDocument = async (
-    documentId: string,
-    files: { name: string; url: string }[]
-  ) => {
-    if (!memberid || !userData) return;
-  
+  // Deleting the last document on the last page would leave an empty page.
+  useEffect(() => {
+    if (pageCount > 0 && page > pageCount) setPage(pageCount);
+  }, [page, pageCount, setPage]);
+
+  // The document being edited was deleted (e.g. in another tab): close the drawer.
+  useEffect(() => {
+    if (editOpen && docs && editingId && !docs.some((d: StoredDocument) => d.id === editingId)) {
+      setEditOpen(false);
+      toast.warning("This document was deleted, so it can no longer be edited.");
+    }
+  }, [docs, editOpen, editingId]);
+
+  const handleDeleteDocument = async (document: StoredDocument) => {
+    if (!memberid || !canModify) return;
     try {
-      // 1️⃣ Delete files from Firebase Storage
-      await Promise.all(
-        files.map(async (file) => {
-          const fileRef = ref(storage, file.url); // must be storage path
-  
-          try {
-            await getMetadata(fileRef);
-            await deleteObject(fileRef);
-          } catch (error: any) {
-            if (error.code === "storage/object-not-found") {
-              console.warn("File not found, skipping:", file.url);
-            } else {
-              console.error("Error deleting file:", file.url, error);
-            }
-          }
-        })
-      );
-  
-      // 2️⃣ Correct Firestore update (THIS IS THE FIX)
-      const userRef = doc(db, "users", memberid);
-  
-      const updatedDocuments = {
-        ...userData.documents, // ✅ ONLY documents
-        [category]: userData.documents?.[category]?.filter(
-          (doc: any) => doc.id !== documentId
-        ),
-      };
-  
-      await updateDoc(userRef, {
-        documents: updatedDocuments,
-      });
-  
+      await deleteDocument(memberid, category, document.id);
       toast.success("Document removed from the vault successfully!");
     } catch (error) {
       console.error("Error deleting document:", error);
       toast.error("Error removing the document from the vault!");
     }
   };
-  
 
-  const handleDownloadAll = async (document: any) => {
-    if (typeof window === "undefined") return; // ✅ ensure client only
-    if (typeof document === "undefined") return;
-
-    if (!document.files || document.files.length === 0) {
-      console.warn("No files to download for this document.");
-      toast.warning("No files to download");
+  const openEditor = (document: StoredDocument) => {
+    if (!canModify) return;
+    if (getActiveEdit()) {
+      toast.warning(EDIT_IN_PROGRESS_MESSAGE);
       return;
     }
-
-    const zip = new JSZip();
-
-    try {
-      await Promise.all(
-        document.files.map(async (file: { name: string; url: string }) => {
-          const response = await fetch(file.url);
-          if (!response.ok)
-            throw new Error(
-              `Failed to fetch ${file.name}: ${response.statusText}`
-            );
-          const blob = await response.blob();
-          zip.file(file.name, blob);
-        })
-      );
-
-      const zipBlob = await zip.generateAsync({ type: "blob" });
-      saveAs(zipBlob, `${document.title}.zip`);
-    } catch (error) {
-      console.error("Error creating or downloading zip file:", error);
-      toast.error("Error downloading files. Please try again.");
-    }
+    setEditingId(document.id);
+    setEditingSnapshot(document);
+    setEditOpen(true);
   };
 
-  const handleDownloadFile = async (file: { name: string; url: string }) => {
-    try {
-      const response = await fetch(file.url);
-      if (!response.ok)
-        throw new Error(`Failed to fetch ${file.name}: ${response.statusText}`);
-      const blob = await response.blob();
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = file.name;
-      link.click();
-    } catch (error) {
-      toast.error("Error downloading file. Please try again.");
-    }
-  };
   // ✅ Handle submit from UploadDrawer
   const handleUpload = async (title: string, files: File[], compress: boolean) => {
     if (!memberid) return;
 
-    // Sonner sizes the title to its text; stretch it so progress bars span the toast.
-    const progressToastStyle = { duration: Infinity, classNames: { content: "flex-1 min-w-0", title: "w-full" } };
     const toastId = toast.loading(<UploadProgressToast title={title} files={[]} />, progressToastStyle);
     try {
       const { bytesSaved } = await uploadDocument(memberid, category, title, files, {
@@ -213,9 +157,58 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabe
         description: undefined,
       });
     }
-    // Fallback for browsers that don't support navigator.share
   };
 
+  // ✅ Handle submit from EditDocumentDrawer (the drawer has already closed)
+  const handleEdit = async (edit: DocumentEdit, compress: boolean) => {
+    if (!memberid || !editingDoc || !canModify) return;
+    const documentId = editingDoc.id;
+    const label = edit.title;
+
+    const toastId =
+      edit.newFiles.length > 0
+        ? toast.loading(<UploadProgressToast title={label} files={[]} verb="Updating" />, progressToastStyle)
+        : toast.loading(`Saving changes to “${label}”…`);
+    try {
+      const { bytesSaved, cleanupPending } = await updateDocument(memberid, category, documentId, edit, {
+        compress,
+        onProgress: (progress) =>
+          toast.loading(<UploadProgressToast title={label} files={progress} verb="Updating" />, {
+            ...progressToastStyle,
+            id: toastId,
+          }),
+      });
+      const notes = [
+        bytesSaved > 0 && `Compression saved ${formatBytes(bytesSaved, 1)}`,
+        cleanupPending && "Removed files will finish deleting when you're back online.",
+      ].filter(Boolean);
+      toast.success("Your document has been updated! ✅", {
+        id: toastId,
+        duration: 4000,
+        classNames: {},
+        description: notes.length ? notes.join(" ") : undefined,
+      });
+    } catch (error) {
+      console.error("Update failed:", error);
+      const message = error instanceof Error ? error.message : "";
+      // Our own validation errors are worth showing; Firebase internals aren't.
+      const known = [EDIT_IN_PROGRESS_MESSAGE, "This document no longer exists.", EMPTY_DOCUMENT_MESSAGE];
+      toast.error("Update failed, nothing was changed. Please try again.", {
+        id: toastId,
+        duration: 8000,
+        classNames: {},
+        description: known.includes(message) ? message : undefined,
+      });
+    }
+  };
+
+  const viewProps = {
+    documents: paginatedDocs as StoredDocument[],
+    onEdit: openEditor,
+    onDelete: handleDeleteDocument,
+    activeEditId,
+    canModify,
+  };
 
   return (
     <div className="px-4">
@@ -225,14 +218,11 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabe
         transition={{ duration: 0.2 }}
       >
         <Button
-          // variant="ghost"
-          // size='icon'
           className="cursor-pointer mb-4"
           onClick={() => window.history.back()}
         >
           <ChevronLeft className="h-4 w-4 mr-1" />
           Back to categories
-          {/* Using X as a back arrow, you might replace this */}
         </Button>
       </motion.div>
 
@@ -281,224 +271,75 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabe
         />
       </div>
 
+      {canModify && <EditDocumentDrawer
+        open={editOpen}
+        document={editingDoc}
+        onClose={() => setEditOpen(false)}
+        onSubmit={handleEdit}
+        editInProgress={activeEditId !== null}
+      />}
+
       <motion.div
-        className="my-4 max-w-sm"
+        className="my-4 flex flex-wrap items-center justify-between gap-3"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.2 }}
       >
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          placeholder={`Search your documnt by name...`}
-        />
+        <div className="w-full max-w-sm">
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder={`Search your document by name...`}
+          />
+        </div>
+        <ViewModeToggle value={viewMode} onChange={handleViewModeChange} />
       </motion.div>
 
       {/* ✅ Show Uploaded Documents */}
       <div className="mt-6">
         {paginatedDocs.length > 0 ? (
           <TooltipProvider>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="text-white">
-                    Document Name
-                  </TableHead>
-                  <TableHead className="text-white">Size</TableHead>
-                  <TableHead className="text-right text-white">
-                    Action
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody className="bg-transparent">
-                {paginatedDocs?.sort((doc1, doc2) => doc1.title.localeCompare(doc2.title)).map((doc, index) => (
-                  <motion.tr
-                    key={doc.id || index}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.5 }}
-                  >
-                    <TableCell className="text-md">{doc.title}</TableCell>
-                    <TableCell className="text-xs">
-                      {doc.files && doc.files.length >= 0
-                        ? formatBytes(
-                            doc.files.reduce(
-                              (
-                                total: number,
-                                file: {
-                                  name: string;
-                                  url: string;
-                                  size: number;
-                                }
-                              ) => total + (file.size || 0),
-                              0
-                            )
-                          )
-                        : "0 Bytes"}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end space-x-2">
-                        {/* View Icon (Opens the first file in a new tab) */}
-                        {doc.files &&
-                          doc.files.length >= 0 && ( // Check if files array exists and has elements
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Dialog>
-                                  <DialogTrigger asChild>
-                                    <Button
-                                      variant="outline"
-                                      className="cursor-pointer"
-                                      size="icon"
-                                      aria-label="View Documents"
-                                    >
-                                      <Eye className="h-4 w-4" />
-                                    </Button>
-                                  </DialogTrigger>
-                                  <DialogContent className="sm:max-w-[425px]">
-                                    <DialogHeader>
-                                      <DialogTitle>
-                                        {doc.title} - Files
-                                      </DialogTitle>
-                                    </DialogHeader>
-                                    <div className="grid gap-4 py-4">
-                                      {doc.files.map(
-                                        (file: any, fileIndex: number) => (
-                                          <div
-                                            key={fileIndex}
-                                            className="flex justify-between items-center"
-                                          >
-                                            <a
-                                              href={file.url}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              className="text-blue-600 text-sm hover:underline"
-                                            >
-                                              {file.name}
-                                            </a>
-                                            <Button
-                                              variant="outline"
-                                              className="cursor-pointer"
-                                              size="icon"
-                                              aria-label={`Download ${file.name}`}
-                                              onClick={() =>
-                                                handleDownloadFile(file)
-                                              }
-                                            >
-                                              <Download className="h-4 w-4" />
-                                              {/* Download */}
-                                            </Button>
-                                          </div>
-                                        )
-                                      )}
-                                    </div>
-                                    <Separator />
-                                    <div className="flex justify-end">
-                                      {doc.files.length > 0 && (
-                                        <Button
-                                          onClick={() => handleDownloadAll(doc)}
-                                        >
-                                          <CloudDownload className="h-4 w-4 mr-2 cursor-pointer" />
-                                          Download All
-                                        </Button>
-                                      )}
-                                    </div>
-                                  </DialogContent>
-                                </Dialog>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                <p>View Documents</p>
-                              </TooltipContent>
-                            </Tooltip>
-                          )}
-
-                        {/* Download as zip */}
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="outline"
-                              className="cursor-pointer"
-                              size="icon"
-                              aria-label="Download as zip"
-                              onClick={() => handleDownloadAll(doc)}
-                            >
-                              <CloudDownload className="h-4 w-4" />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p>Download as zip</p>
-                          </TooltipContent>
-                        </Tooltip>
-
-                        {/* Delete Icon */}
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Popover>
-                              <PopoverTrigger asChild>
-                                <Button
-                                  variant="outline"
-                                  className="cursor-pointer"
-                                  size="icon"
-                                  aria-label="Delete Document"
-                                >
-                                  <Trash2 className="h-4 w-4 text-red-500" />
-                                </Button>
-                              </PopoverTrigger>
-                              <PopoverContent className="w-40 shadow-md border bg-background">
-                                <p className="text-sm mb-2">Are you sure?</p>
-                                <Button
-                                  variant="destructive"
-                                  size="sm"
-                                  onClick={() =>
-                                    handleDeleteDocument(doc.id, doc.files)
-                                  }
-                                >
-                                  Yes, delete
-                                </Button>
-                              </PopoverContent>
-                            </Popover>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p>Delete Document</p>
-                          </TooltipContent>
-                        </Tooltip>
-                      </div>
-                    </TableCell>
-                  </motion.tr>
-                ))}
-              </TableBody>
-            </Table>
+            {viewMode === "grid" ? (
+              <DocumentGridView {...viewProps} />
+            ) : viewMode === "list" ? (
+              <DocumentListView {...viewProps} />
+            ) : (
+              <DocumentTableView {...viewProps} />
+            )}
             {/* Pagination Controls */}
-      <div className="flex items-center justify-center gap-4 mt-4">
- <Button
-          variant="outline"
-          className="cursor-pointer"
-          disabled={page === 1}
-          onClick={() => setPage((p) => p - 1)}
- size="icon"
-        >
- <ChevronLeft className="h-4 w-4" />
-        </Button>
-        <span>
-          Page {page} of {pageCount || 1}
-        </span>
- <Button
-          variant="outline"
-          className="cursor-pointer"
-          disabled={page === pageCount || pageCount === 0}
-          onClick={() => setPage((p) => p + 1)}
- size="icon"
-        >
- <ChevronRight className="h-4 w-4" />
-        </Button>
-      </div>
+            <div className="flex items-center justify-center gap-4 mt-4">
+              <Button
+                variant="outline"
+                className="cursor-pointer"
+                disabled={page === 1}
+                onClick={() => setPage(page - 1)}
+                size="icon"
+                aria-label="Previous page"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <span>
+                Page {page} of {pageCount || 1}
+              </span>
+              <Button
+                variant="outline"
+                className="cursor-pointer"
+                disabled={page === pageCount || pageCount === 0}
+                onClick={() => setPage(page + 1)}
+                size="icon"
+                aria-label="Next page"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
           </TooltipProvider>
-
-
         ) : (
           <div className="flex flex-col items-center justify-center py-8 bg-muted rounded-lg border border-dashed border-gray-300">
             <FileText className="h-8 w-8 text-muted-foreground mb-2" />
             <p className="text-muted-foreground text-base font-medium">
-              No {emptyStateLabel ?? category.toLowerCase()} documents uploaded yet.
+              {search && docs && docs.length > 0
+                ? `No documents match “${search}”.`
+                : `No ${emptyStateLabel ?? category.toLowerCase()} documents uploaded yet.`}
             </p>
           </div>
         )}

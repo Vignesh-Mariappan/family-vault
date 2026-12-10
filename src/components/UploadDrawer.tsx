@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Send, X } from "lucide-react";
 
-const COMPRESS_PREF_KEY = "uploadCompressDocs";
+import { COMPRESS_PREF_KEY } from "@/utils/compressFile";
 
 export function UploadDrawer({
   open,

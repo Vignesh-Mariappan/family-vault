@@ -13,6 +13,9 @@ import type { WorkerRequest, WorkerResponse } from "./compressFile.worker";
 
 export type { CompressionResult };
 
+/** localStorage key remembering the "Compress documents" checkbox (upload and edit). */
+export const COMPRESS_PREF_KEY = "uploadCompressDocs";
+
 /** A file taking longer than this is uploaded uncompressed (and the worker restarted). */
 const WORKER_TIMEOUT_MS = 60_000;
 
