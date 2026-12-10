@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Send, X } from "lucide-react";
 
+const COMPRESS_PREF_KEY = "uploadCompressDocs";
+
 export function UploadDrawer({
   open,
   onClose,
@@ -19,14 +21,22 @@ export function UploadDrawer({
 }: {
   open: boolean;
   onClose: () => void;
-  onSubmit: (title: string, files: File[]) => Promise<void>;
+  onSubmit: (title: string, files: File[], compress: boolean) => Promise<void>;
 }) {
   const [title, setTitle] = useState("");
   const [files, setFiles] = useState<FileList | null>(null);
   const [loading, setLoading] = useState(false);
+  const [compress, setCompress] = useState(
+    () => localStorage.getItem(COMPRESS_PREF_KEY) !== "false"
+  );
+
+  const handleCompressChange = (checked: boolean) => {
+    setCompress(checked);
+    localStorage.setItem(COMPRESS_PREF_KEY, String(checked));
+  };
 
   const handleSubmit = () => {
-    onSubmit(title, Array.from(files || []));
+    onSubmit(title, Array.from(files || []), compress);
     handleClose();
   };
 
@@ -77,6 +87,22 @@ export function UploadDrawer({
               </Button>
             </label>
           </div>
+
+          <label className="flex items-start gap-2 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-0.5 cursor-pointer"
+              checked={compress}
+              onChange={(e) => handleCompressChange(e.target.checked)}
+            />
+            <span>
+              Compress documents before uploading
+              <span className="block text-xs text-muted-foreground">
+                Photos are resized to print quality, PDFs are compressed without
+                any loss, and signed PDFs are never changed.
+              </span>
+            </span>
+          </label>
 
           {files && files.length > 0 ? (
             <div className="mt-2">

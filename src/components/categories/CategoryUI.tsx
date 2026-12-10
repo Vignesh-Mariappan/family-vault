@@ -47,6 +47,7 @@ import React, { useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { UploadDrawer } from "../UploadDrawer";
+import { UploadProgressToast } from "../UploadProgressToast";
 import { SearchInput } from "../SearchInput";
 import { usePagination } from "@/hooks/usePagination";
 import { useFamily } from "@/context/FamilyContext";
@@ -181,15 +182,36 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabe
     }
   };
   // ✅ Handle submit from UploadDrawer
-  const handleUpload = async (title: string, files: File[]) => {
+  const handleUpload = async (title: string, files: File[], compress: boolean) => {
     if (!memberid) return;
 
+    // Sonner sizes the title to its text; stretch it so progress bars span the toast.
+    const progressToastStyle = { duration: Infinity, classNames: { content: "flex-1 min-w-0", title: "w-full" } };
+    const toastId = toast.loading(<UploadProgressToast title={title} files={[]} />, progressToastStyle);
     try {
-      await uploadDocument(memberid, category, title, files);
+      const { bytesSaved } = await uploadDocument(memberid, category, title, files, {
+        compress,
+        onProgress: (progress) =>
+          toast.loading(<UploadProgressToast title={title} files={progress} />, {
+            ...progressToastStyle,
+            id: toastId,
+          }),
+      });
       setDrawerOpen(false);
-      toast.success("Your document is safe in the vault! 🚀");
+      toast.success("Your document is safe in the vault! 🚀", {
+        id: toastId,
+        duration: 4000,
+        classNames: {},
+        description: bytesSaved > 0 ? `Compression saved ${formatBytes(bytesSaved, 1)}` : undefined,
+      });
     } catch (error) {
-      toast.error("Upload error! Try again in a moment.");
+      console.error("Upload failed:", error);
+      toast.error("Upload failed, nothing was saved. Please try again.", {
+        id: toastId,
+        duration: 8000,
+        classNames: {},
+        description: undefined,
+      });
     }
     // Fallback for browsers that don't support navigator.share
   };
