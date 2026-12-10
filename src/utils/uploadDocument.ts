@@ -2,12 +2,11 @@ import { storage, db } from "../firebase/firebase";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { doc, updateDoc, arrayUnion } from "firebase/firestore";
 import { v4 as uuidv4 } from "uuid";
-import type { Categories } from "./types";
 import { toast } from "sonner";
 
 export const uploadDocument = async (
   userId: string,
-  category: Categories,
+  category: string, // Categories value or a custom category id
   title: string,
   files: File[]
 ) => {

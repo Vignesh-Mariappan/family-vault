@@ -1,5 +1,4 @@
-import { useNavigate } from 'react-router-dom';
-import { useEffect } from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
 import { auth } from '@/firebase/firebase';
 import { useAuthState } from 'react-firebase-hooks/auth';
 
@@ -8,20 +7,22 @@ interface ProtectedRouteProps {
 }
 
 const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
-	const [user] = useAuthState(auth);
-	const navigate = useNavigate();
+	const [user, loading] = useAuthState(auth);
+	const location = useLocation();
 
-	useEffect(() => {
-		if (!user) {
-			navigate('/login');
-		}
-	}, [user, navigate]);
-
-	if (user) {
-		return <>{children}</>;
+	// Firebase restores the session asynchronously on page load. Until it has,
+	// `user` is null even for a signed-in user, so redirecting now would bounce
+	// every refresh / deep link to /login (and from there to Home).
+	if (loading) {
+		return null;
 	}
 
-	return null; // Or a loading spinner
+	if (!user) {
+		// Remember where the user was headed so Login can send them back.
+		return <Navigate to="/login" replace state={{ from: location }} />;
+	}
+
+	return <>{children}</>;
 };
 
 export default ProtectedRoute;

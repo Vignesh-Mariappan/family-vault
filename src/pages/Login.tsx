@@ -3,7 +3,7 @@ import { FcGoogle } from 'react-icons/fc';
 import { loginWithGoogle } from '../utils/auth';
 import { useAuthState } from 'react-firebase-hooks/auth';
 import { auth } from '@/firebase/firebase';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, type Location } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { motion } from 'framer-motion';
 import { FaVault } from "react-icons/fa6";
@@ -11,13 +11,19 @@ import { FaVault } from "react-icons/fa6";
 const Login: React.FC = () => {
     const [user] = useAuthState(auth);
     const navigate = useNavigate();
+    const location = useLocation();
     const [isAnimated, setIsAnimated] = useState(false);
 
     useEffect(() => {
         if (user) {
-            navigate('/');
+            // Return to the page ProtectedRoute redirected from (refresh / deep link).
+            const from = (location.state as { from?: Location } | null)?.from;
+            const target = from && from.pathname !== '/login'
+                ? `${from.pathname}${from.search}${from.hash}`
+                : '/';
+            navigate(target, { replace: true });
         }
-    }, [user, navigate]);
+    }, [user, navigate, location.state]);
 
     useEffect(() => {
         // Trigger the animation after a short delay

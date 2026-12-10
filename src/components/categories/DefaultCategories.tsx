@@ -2,10 +2,23 @@ import { motion } from 'framer-motion'
 import { FaIdCard, FaGraduationCap, FaBriefcase, FaHeart, FaWallet, FaHome } from 'react-icons/fa'
 import { Card, CardContent } from '../ui/card'
 import { useNavigate, useParams } from 'react-router-dom';
+import { useState } from 'react';
+import { Plus } from 'lucide-react';
+import useGetUserData from '@/hooks/useGetUserData';
+import CustomCategoryCard from './CustomCategoryCard';
+import type { CustomCategory } from '@/utils/types';
+import { CategoryDrawer } from './CategoryDrawer';
 
 const DefaultCategories = () => {
   const { memberid } = useParams<{ memberid: string }>();
   const navigate = useNavigate();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editing, setEditing] = useState<CustomCategory | null>(null);
+  // Custom categories belong to this member only (users/{memberid}.customCategories)
+  const { userData } = useGetUserData(memberid);
+  const customCategories: CustomCategory[] = userData?.customCategories ?? [];
+  const cardClass = 'flex flex-col items-center liquid-glass-ui p-4 cursor-pointer h-40 justify-center shadow-md hover:scale-105 transition';
 
   return (
     <div className="flex justify-center items-center flex-wrap gap-4 m-4">
@@ -77,6 +90,55 @@ const DefaultCategories = () => {
             </Card>
         </motion.div>
         ))}
+        {memberid && customCategories.map((cat, index) => (
+        <CustomCategoryCard
+            key={cat.id}
+            category={cat}
+            userId={memberid}
+            documentCount={userData?.documents?.[cat.id]?.length ?? 0}
+            index={index}
+            className={cardClass}
+            onOpen={() => navigate(`/categories/${memberid}/custom/${cat.id}`)}
+            onEdit={() => { setEditing(cat); setEditOpen(true); }}
+        />
+        ))}
+        {memberid && (
+        <motion.div
+            className="flex flex-col gap-4 w-full max-w-[220px] mx-auto"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2 }}
+        >
+            <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                aria-label="Add Category"
+                className={`${cardClass} rounded-xl border-2 border-dashed border-white/40 bg-transparent text-white`}
+            >
+                <Plus size={40} className="drop-shadow" />
+                <span className="mt-2">Add Category</span>
+            </button>
+        </motion.div>
+        )}
+        {memberid && (
+        <CategoryDrawer
+            open={drawerOpen}
+            onClose={() => setDrawerOpen(false)}
+            userId={memberid}
+            existingCategories={customCategories}
+        />
+        )}
+        {memberid && editing && (
+        // keyed by id + last edit so the form always starts from the category's current title/icon
+        <CategoryDrawer
+            key={`${editing.id}:${editing.updatedAt ?? editing.createdAt}`}
+            open={editOpen}
+            onClose={() => setEditOpen(false)}
+            userId={memberid}
+            existingCategories={customCategories}
+            category={editing}
+        />
+        )}
     </div>
   )
 }
