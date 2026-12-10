@@ -6,7 +6,7 @@ import {
   deleteObject,
   type StorageReference,
 } from "firebase/storage";
-import { doc, updateDoc, arrayUnion } from "firebase/firestore";
+import { doc, getDoc, updateDoc, arrayUnion, runTransaction } from "firebase/firestore";
 import { v4 as uuidv4 } from "uuid";
 import { compressFile } from "./compressFile";
 
@@ -25,6 +25,24 @@ export interface FileUploadProgress {
 export interface UploadResult {
   documentId: string;
   bytesSaved: number;
+}
+
+/** A file as stored in users/{uid}.documents.<category>[].files */
+export interface StoredFile {
+  name: string;
+  url: string;
+  type: string;
+  size: number;
+  originalSize?: number;
+}
+
+/** One entry of users/{uid}.documents.<category> */
+export interface StoredDocument {
+  id: string;
+  title: string;
+  uploadedAt: string;
+  updatedAt?: string;
+  files: StoredFile[];
 }
 
 export interface UploadOptions {
@@ -53,7 +71,9 @@ const trackUpload = async <T>(work: () => Promise<T>): Promise<T> => {
 // ------------------------------------------------------ orphan cleanup ---
 
 /**
- * When an upload fails partway, the files already uploaded have no Firestore
+ * Storage objects nothing in Firestore points to any more get deleted here:
+ * files removed from a document by an edit, and the files of a deleted
+ * document. Also, when an upload fails partway, the files already uploaded have no Firestore
  * record: invisible, undeletable from the app, but still readable via their
  * URL. We delete them. The usual cause of failure is a lost connection,
  * which makes those deletes fail too, so failed deletes are remembered in
@@ -75,7 +95,7 @@ const writePendingCleanup = (paths: string[]) => {
   else localStorage.removeItem(PENDING_CLEANUP_KEY);
 };
 
-/** Delete these storage paths; returns the ones that could not be deleted yet. */
+/** Delete these storage paths (or download URLs); returns the ones that could not be deleted yet. */
 const deletePaths = async (paths: string[]): Promise<string[]> => {
   const results = await Promise.allSettled(paths.map((path) => deleteObject(ref(storage, path))));
   return paths.filter((_, i) => {
@@ -110,7 +130,7 @@ const cleanUpOrphans = async (paths: string[]) => {
   const failed = await deletePaths(paths);
   if (failed.length) {
     writePendingCleanup([...new Set([...readPendingCleanup(), ...failed])]);
-    console.warn(`Will retry deleting ${failed.length} partially uploaded file(s) later.`);
+    console.warn(`Will retry deleting ${failed.length} file(s) later.`);
   }
 };
 
@@ -119,14 +139,16 @@ void retryPendingCleanup(); // leftovers from a previous session
 
 // -------------------------------------------------------------- upload ---
 
-/** Two files in one upload can share a name (e.g. scan.png and scan.jpg both
- *  become scan.jpg after compression): suffix duplicates so neither is overwritten. */
+/** Two files in one document can share a name (e.g. scan.png and scan.jpg both
+ *  become scan.jpg after compression): suffix duplicates so neither is
+ *  overwritten and both survive "Download as zip". Case-insensitive, since
+ *  zip tools on Windows and macOS are. */
 const uniqueName = (name: string, taken: Set<string>) => {
   let candidate = name;
   const dot = name.lastIndexOf(".");
   const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
-  for (let i = 1; taken.has(candidate); i++) candidate = `${base} (${i})${ext}`;
-  taken.add(candidate);
+  for (let i = 1; taken.has(candidate.toLowerCase()); i++) candidate = `${base} (${i})${ext}`;
+  taken.add(candidate.toLowerCase());
   return candidate;
 };
 
@@ -145,24 +167,30 @@ const uploadWithProgress = (
     );
   });
 
-export const uploadDocument = (
-  userId: string,
-  category: string, // Categories value or a custom category id
-  title: string,
+/**
+ * Compresses (optionally) and uploads files one by one into `folder`,
+ * reporting per-file progress. Every path is pushed to `uploadedPaths`
+ * before its upload starts, so the caller can clean up on failure.
+ */
+const uploadFiles = async (
+  folder: string,
   files: File[],
-  options: UploadOptions = {}
-) => trackUpload(() => uploadDocumentNow(userId, category, title, files, options));
-
-const uploadDocumentNow = async (
-  userId: string,
-  category: string,
-  title: string,
-  files: File[],
-  { compress = false, onProgress }: UploadOptions
-): Promise<UploadResult> => {
-  if (!files || files.length === 0) throw new Error("No files selected");
-  void retryPendingCleanup();
-
+  {
+    compress,
+    takenNames,
+    uploadedPaths,
+    storageName = (name) => name,
+    onProgress,
+  }: {
+    compress: boolean;
+    /** Lower-cased names already used in the document. */
+    takenNames: Set<string>;
+    uploadedPaths: string[];
+    /** Object name in Storage for a file's display name. */
+    storageName?: (name: string) => string;
+    onProgress?: (files: FileUploadProgress[]) => void;
+  }
+): Promise<{ uploadedFiles: StoredFile[]; bytesSaved: number }> => {
   const progress: FileUploadProgress[] = files.map((f) => ({
     name: f.name,
     status: "waiting",
@@ -176,15 +204,9 @@ const uploadDocumentNow = async (
   };
   emit();
 
-  // The document id is the storage folder, so two documents with the same
-  // title can no longer overwrite each other's files.
-  const documentId = uuidv4();
-  const uploadedFiles = [];
-  const uploadedPaths: string[] = [];
-  const takenNames = new Set<string>();
+  const uploadedFiles: StoredFile[] = [];
   let bytesSaved = 0;
   let current = 0;
-
   try {
     for (; current < files.length; current++) {
       const i = current;
@@ -201,7 +223,7 @@ const uploadDocumentNow = async (
       const name = uniqueName(file.name, takenNames);
       report(i, { name, status: "uploading", totalBytes: file.size });
 
-      const path = `documents/${userId}/${category}/${documentId}/${name}`;
+      const path = `${folder}/${storageName(name)}`;
       const fileRef = ref(storage, path);
       // Record the path before uploading: a failure late in the upload can
       // still leave a finished object behind on the server.
@@ -221,6 +243,42 @@ const uploadDocumentNow = async (
         ...(compressed && { originalSize: original.size }),
       });
     }
+  } catch (error) {
+    if (current < files.length) report(current, { status: "failed" });
+    throw error;
+  }
+  return { uploadedFiles, bytesSaved };
+};
+
+export const uploadDocument = (
+  userId: string,
+  category: string, // Categories value or a custom category id
+  title: string,
+  files: File[],
+  options: UploadOptions = {}
+) => trackUpload(() => uploadDocumentNow(userId, category, title, files, options));
+
+const uploadDocumentNow = async (
+  userId: string,
+  category: string,
+  title: string,
+  files: File[],
+  { compress = false, onProgress }: UploadOptions
+): Promise<UploadResult> => {
+  if (!files || files.length === 0) throw new Error("No files selected");
+  void retryPendingCleanup();
+
+  // The document id is the storage folder, so two documents with the same
+  // title can no longer overwrite each other's files.
+  const documentId = uuidv4();
+  const uploadedPaths: string[] = [];
+
+  try {
+    const { uploadedFiles, bytesSaved } = await uploadFiles(
+      `documents/${userId}/${category}/${documentId}`,
+      files,
+      { compress, takenNames: new Set(), uploadedPaths, onProgress }
+    );
 
     await updateDoc(doc(db, "users", userId), {
       [`documents.${category}`]: arrayUnion({
@@ -230,12 +288,173 @@ const uploadDocumentNow = async (
         uploadedAt: new Date().toISOString(),
       }),
     });
+    return { documentId, bytesSaved };
   } catch (error) {
-    if (current < files.length) report(current, { status: "failed" });
     // All-or-nothing: without the Firestore record these files would be orphans.
     await cleanUpOrphans(uploadedPaths);
     throw error;
   }
+};
 
-  return { documentId, bytesSaved };
+// ---------------------------------------------------------------- edit ---
+
+/**
+ * Only one document is edited at a time, app-wide: a second edit is refused
+ * until the first has saved (or failed). Components subscribe to show which
+ * document is being saved and to disable the other Edit buttons.
+ */
+let activeEdit: string | null = null;
+const editListeners = new Set<() => void>();
+const setActiveEdit = (documentId: string | null) => {
+  activeEdit = documentId;
+  editListeners.forEach((listener) => listener());
+};
+export const getActiveEdit = () => activeEdit;
+export const subscribeActiveEdit = (listener: () => void) => {
+  editListeners.add(listener);
+  return () => void editListeners.delete(listener);
+};
+
+export interface DocumentEdit {
+  title: string;
+  /** URLs of existing files to remove. At least one existing file must stay. */
+  removeUrls: string[];
+  /** Files to add. */
+  newFiles: File[];
+}
+
+export interface UpdateResult {
+  bytesSaved: number;
+  /** Removed files whose Storage objects couldn't be deleted yet (retried later). */
+  cleanupPending: boolean;
+}
+
+export const EDIT_IN_PROGRESS_MESSAGE =
+  "Another document is still being updated. Try again when it has finished.";
+
+/**
+ * Renames a document, removes some of its files and/or adds new ones.
+ * All-or-nothing like uploadDocument: new files are uploaded first, then the
+ * Firestore entry is rewritten in a transaction (against the latest data, so
+ * a concurrent change in another tab is not overwritten). If anything fails,
+ * the new uploads are deleted and the document is left exactly as it was.
+ * Removed files are deleted from Storage only after the change is saved.
+ */
+export const updateDocument = (
+  userId: string,
+  category: string,
+  documentId: string,
+  edit: DocumentEdit,
+  options: UploadOptions = {}
+): Promise<UpdateResult> => {
+  // Checked and taken synchronously, so two quick clicks can't both start.
+  if (activeEdit) return Promise.reject(new Error(EDIT_IN_PROGRESS_MESSAGE));
+  setActiveEdit(documentId);
+  return trackUpload(() => updateDocumentNow(userId, category, documentId, edit, options)).finally(
+    () => setActiveEdit(null)
+  );
+};
+
+const updateDocumentNow = async (
+  userId: string,
+  category: string,
+  documentId: string,
+  { title: rawTitle, removeUrls, newFiles }: DocumentEdit,
+  { compress = false, onProgress }: UploadOptions
+): Promise<UpdateResult> => {
+  const title = rawTitle.trim();
+  if (!title) throw new Error("Enter a document title.");
+  void retryPendingCleanup();
+
+  const userRef = doc(db, "users", userId);
+  const findDocument = (data: { documents?: Record<string, StoredDocument[]> } | undefined) => {
+    const list = data?.documents?.[category] ?? [];
+    const index = list.findIndex((d) => d.id === documentId);
+    if (index === -1) throw new Error("This document no longer exists.");
+    return { list, index, current: list[index] };
+  };
+  const keptFiles = (current: StoredDocument) => {
+    const kept = (current.files ?? []).filter((f) => !removeUrls.includes(f.url));
+    if (kept.length === 0) throw new Error("Keep at least one of the document's existing files.");
+    return kept;
+  };
+
+  const uploadedPaths: string[] = [];
+  let removed: StoredFile[];
+  let bytesSaved = 0;
+  try {
+    let uploadedFiles: StoredFile[] = [];
+    if (newFiles.length > 0) {
+      // Check before spending time on uploads that would be thrown away.
+      const snap = await getDoc(userRef);
+      if (!snap.exists()) throw new Error("User not found.");
+      const { current } = findDocument(snap.data());
+      const kept = keptFiles(current);
+      ({ uploadedFiles, bytesSaved } = await uploadFiles(
+        `documents/${userId}/${category}/${documentId}`,
+        newFiles,
+        {
+          compress,
+          takenNames: new Set(kept.map((f) => f.name.toLowerCase())),
+          uploadedPaths,
+          // A random prefix keeps every new object's path unique, so it can
+          // never collide with an old file of the same name that is still
+          // waiting to be deleted (here or on another device).
+          storageName: (name) => `${uuidv4().slice(0, 8)}_${name}`,
+          onProgress,
+        }
+      ));
+    }
+
+    removed = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(userRef);
+      if (!snap.exists()) throw new Error("User not found.");
+      const { list, index, current } = findDocument(snap.data());
+      const kept = keptFiles(current);
+      // Names were made unique against the data read before uploading;
+      // re-check against the latest in case another tab added files since.
+      const taken = new Set(kept.map((f) => f.name.toLowerCase()));
+      const added = uploadedFiles.map((f) => ({ ...f, name: uniqueName(f.name, taken) }));
+      const updated: StoredDocument = {
+        ...current,
+        title,
+        files: [...kept, ...added],
+        updatedAt: new Date().toISOString(),
+      };
+      tx.update(userRef, {
+        [`documents.${category}`]: list.map((d, i) => (i === index ? updated : d)),
+      });
+      return (current.files ?? []).filter((f) => removeUrls.includes(f.url));
+    });
+  } catch (error) {
+    await cleanUpOrphans(uploadedPaths);
+    throw error;
+  }
+
+  // Saved. Deleting the removed files can't undo that; failures are retried.
+  const failed = removed.length ? await deletePaths(removed.map((f) => f.url)) : [];
+  if (failed.length) writePendingCleanup([...new Set([...readPendingCleanup(), ...failed])]);
+  return { bytesSaved, cleanupPending: failed.length > 0 };
+};
+
+// -------------------------------------------------------------- delete ---
+
+/**
+ * Removes a document's Firestore entry (in a transaction, so a concurrent
+ * change to another document isn't overwritten), then its Storage files.
+ * Files that can't be deleted yet are retried later.
+ */
+export const deleteDocument = async (userId: string, category: string, documentId: string) => {
+  if (activeEdit === documentId) throw new Error("This document is being updated. Try again when it has finished.");
+  const userRef = doc(db, "users", userId);
+  const removed = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(userRef);
+    if (!snap.exists()) throw new Error("User not found.");
+    const list: StoredDocument[] = snap.data().documents?.[category] ?? [];
+    const target = list.find((d) => d.id === documentId);
+    if (!target) return []; // already gone
+    tx.update(userRef, { [`documents.${category}`]: list.filter((d) => d.id !== documentId) });
+    return target.files ?? [];
+  });
+  await cleanUpOrphans(removed.map((f) => f.url).filter(Boolean));
 };

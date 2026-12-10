@@ -38,9 +38,12 @@ const fraction = (f: FileUploadProgress) =>
 export function UploadProgressToast({
   title,
   files,
+  verb = "Uploading",
 }: {
   title: string;
   files: FileUploadProgress[];
+  /** First word of the heading, e.g. "Updating" when adding files to a document. */
+  verb?: string;
 }) {
   const online = useOnline();
   const total = files.reduce((sum, f) => sum + f.totalBytes, 0);
@@ -50,7 +53,7 @@ export function UploadProgressToast({
   return (
     <div className="w-full min-w-0">
       <div className="flex justify-between gap-2 text-sm font-medium">
-        <span className="truncate">Uploading “{title}”</span>
+        <span className="truncate">{verb} “{title}”</span>
         <span className="tabular-nums">{percent}%</span>
       </div>
       {!online && (
