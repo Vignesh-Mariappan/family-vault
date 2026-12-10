@@ -221,7 +221,7 @@ export function DocumentScanner({
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && requestClose()}>
       <DialogContent
         showCloseButton={false}
-        className="inset-0 top-0 left-0 translate-x-0 translate-y-0 max-w-none sm:max-w-none w-full h-[100dvh] rounded-none border-0 p-0 gap-0 flex flex-col bg-background bg-blur-image data-[state=open]:zoom-in-100 data-[state=closed]:zoom-out-100"
+        className="inset-0 top-0 left-0 translate-x-0 translate-y-0 max-w-none sm:max-w-none w-full h-[100dvh] rounded-none border-0 p-0 gap-0 flex flex-col bg-background data-[state=open]:zoom-in-100 data-[state=closed]:zoom-out-100"
         onInteractOutside={(e) => e.preventDefault()}
       >
         <div className="flex items-center gap-2 px-2 py-2 border-b pt-[max(0.5rem,env(safe-area-inset-top))]">
@@ -241,7 +241,7 @@ export function DocumentScanner({
           <section aria-label="Pages" className="space-y-3">
             <ol className="grid grid-cols-2 gap-3">
               {pages.map((page, index) => (
-                <li key={page.id} className="rounded-lg border bg-black/20 overflow-hidden flex flex-col">
+                <li key={page.id} className="rounded-2xl border bg-black/20 overflow-hidden flex flex-col">
                   <div className="relative aspect-[3/4] flex items-center justify-center bg-black/40">
                     {thumbnails[page.id] ? (
                       <img src={thumbnails[page.id]} alt={`Page ${index + 1}`} className="max-h-full max-w-full object-contain" />
@@ -250,7 +250,7 @@ export function DocumentScanner({
                     )}
                     <span className="absolute top-1.5 left-1.5 rounded bg-black/70 px-1.5 text-xs tabular-nums">{index + 1}</span>
                     {removeBackground && !effectiveQuad(page, true) && (
-                      <span className="absolute bottom-1.5 left-1.5 right-1.5 rounded bg-amber-600/90 px-1.5 py-0.5 text-[10px] leading-tight text-white text-center">
+                      <span className="absolute bottom-1.5 left-1.5 right-1.5 rounded bg-ember px-1.5 py-0.5 text-[10px] leading-tight text-white text-center">
                         {page.manualQuad ? "Not cropped" : "Edges not found: tap Crop"}
                       </span>
                     )}
@@ -267,7 +267,7 @@ export function DocumentScanner({
                         <Crop />
                       </Button>
                     )}
-                    <Button variant="ghost" size="icon" className="size-8 cursor-pointer text-red-400" aria-label={`Remove page ${index + 1}`} disabled={saving} onClick={() => onPagesChange((all) => all.filter((p) => p.id !== page.id))}>
+                    <Button variant="ghost" size="icon" className="size-8 cursor-pointer text-destructive" aria-label={`Remove page ${index + 1}`} disabled={saving} onClick={() => onPagesChange((all) => all.filter((p) => p.id !== page.id))}>
                       <Trash2 />
                     </Button>
                     <Button variant="ghost" size="icon" className="size-8 cursor-pointer" aria-label={`Move page ${index + 1} later`} disabled={index === pages.length - 1 || saving} onClick={() => movePage(index, 1)}>
@@ -286,7 +286,7 @@ export function DocumentScanner({
 
               {!full && (
                 <li className="rounded-lg border border-dashed flex flex-col items-stretch justify-center gap-2 p-3 min-h-40">
-                  <Button className="cursor-pointer bg-indigo-600 text-white hover:bg-indigo-700" onClick={onTakePhoto} disabled={saving}>
+                  <Button className="cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90" onClick={onTakePhoto} disabled={saving}>
                     <Camera /> {pages.length ? "Add page" : "Take photo"}
                   </Button>
                   <Button variant="outline" className="cursor-pointer" onClick={onChooseFromGallery} disabled={saving}>
@@ -296,12 +296,12 @@ export function DocumentScanner({
               )}
             </ol>
             {full && <p className="text-xs text-muted-foreground">A document can have up to {MAX_SCAN_PAGES} pages.</p>}
-            {touched && pagesError && <p className="text-xs text-red-500">{pagesError}</p>}
+            {touched && pagesError && <p className="text-xs text-destructive">{pagesError}</p>}
 
-            <label className="flex items-start gap-3 rounded-lg border p-3 cursor-pointer">
+            <label className="flex items-start gap-3 rounded-2xl border p-3 cursor-pointer">
               <input
                 type="checkbox"
-                className="mt-1 h-4 w-4 cursor-pointer accent-indigo-600"
+                className="mt-1 h-4 w-4 cursor-pointer accent-[var(--primary)]"
                 checked={removeBackground}
                 disabled={saving}
                 onChange={(e) => handleRemoveBackground(e.target.checked)}
@@ -312,17 +312,17 @@ export function DocumentScanner({
                   Crops each photo to the document and straightens it. Tap <Crop className="inline h-3 w-3" /> on a page to adjust the corners.
                 </span>
                 {pagesWithoutEdge > 0 && (
-                  <span className="block text-xs text-amber-500 mt-1">
+                  <span className="block text-xs text-ember mt-1">
                     {pagesWithoutEdge === 1 ? "1 page needs" : `${pagesWithoutEdge} pages need`} the corners set by hand.
                   </span>
                 )}
               </span>
             </label>
 
-            <label className="flex items-start gap-3 rounded-lg border p-3 cursor-pointer">
+            <label className="flex items-start gap-3 rounded-2xl border p-3 cursor-pointer">
               <input
                 type="checkbox"
-                className="mt-1 h-4 w-4 cursor-pointer accent-indigo-600"
+                className="mt-1 h-4 w-4 cursor-pointer accent-[var(--primary)]"
                 checked={enhance}
                 disabled={saving}
                 onChange={(e) => handleEnhance(e.target.checked)}
@@ -353,7 +353,7 @@ export function DocumentScanner({
                 onBlur={() => setTouched(true)}
                 aria-invalid={touched && !!titleError}
               />
-              {touched && titleError && <p className="text-xs text-red-500" role="alert">{titleError}</p>}
+              {touched && titleError && <p className="text-xs text-destructive" role="alert">{titleError}</p>}
             </div>
 
             <div className="space-y-1">
@@ -382,7 +382,7 @@ export function DocumentScanner({
             </div>
 
             {isNewCategory && (
-              <div className="space-y-3 rounded-lg border p-3">
+              <div className="space-y-3 rounded-2xl border p-3">
                 <div className="space-y-1">
                   <label htmlFor="scan-new-category" className="text-sm font-medium">New category name</label>
                   <Input
@@ -395,14 +395,14 @@ export function DocumentScanner({
                     onChange={(e) => setNewCategoryTitle(e.target.value)}
                   />
                   <div className="flex justify-between text-xs">
-                    <span className="text-red-500" role="alert">
+                    <span className="text-destructive" role="alert">
                       {touched || newCategoryTitle ? validateCategoryTitle(newCategoryTitle, customCategories) ?? "" : ""}
                     </span>
                     <span className="text-muted-foreground">{newCategoryTitle.length}/{CATEGORY_TITLE_MAX_LENGTH}</span>
                   </div>
                 </div>
                 <IconPicker value={newCategoryIcon} onChange={setNewCategoryIcon} />
-                {touched && !newCategoryIcon && <p className="text-xs text-red-500">Choose an icon for the new category.</p>}
+                {touched && !newCategoryIcon && <p className="text-xs text-destructive">Choose an icon for the new category.</p>}
               </div>
             )}
 
@@ -415,7 +415,7 @@ export function DocumentScanner({
                 ] as const).map(([value, Icon, label, hint]) => (
                   <label
                     key={value}
-                    className={`flex items-start gap-2 rounded-lg border p-3 cursor-pointer ${format === value ? "border-indigo-500 bg-indigo-500/10" : ""}`}
+                    className={`flex items-start gap-2 rounded-2xl border p-3 cursor-pointer ${format === value ? "border-primary bg-primary/10" : ""}`}
                   >
                     <input type="radio" name="scan-format" value={value} checked={format === value} onChange={() => handleFormat(value)} className="sr-only" />
                     <Icon className="h-5 w-5 shrink-0 mt-0.5" />
@@ -439,18 +439,18 @@ export function DocumentScanner({
               </div>
               <div className="h-1 rounded bg-white/10 overflow-hidden">
                 <div
-                  className={`h-full bg-indigo-500 rounded transition-[width] duration-200 ${status.fraction === null ? "w-1/3 animate-pulse" : ""}`}
+                  className={`h-full bg-primary rounded-full transition-[width] duration-200 ${status.fraction === null ? "w-1/3 animate-pulse" : ""}`}
                   style={status.fraction !== null ? { width: `${Math.round(status.fraction * 100)}%` } : undefined}
                 />
               </div>
             </div>
           )}
-          {saveError && !status && <p className="text-xs text-red-500" role="alert">{saveError}</p>}
+          {saveError && !status && <p className="text-xs text-destructive" role="alert">{saveError}</p>}
           {touched && !canSave && !saving && !addingPages && (titleError || newCategoryError || pagesError) && (
-            <p className="text-xs text-red-500">{pagesError ?? titleError ?? newCategoryError}</p>
+            <p className="text-xs text-destructive">{pagesError ?? titleError ?? newCategoryError}</p>
           )}
           <Button
-            className="w-full h-11 cursor-pointer bg-indigo-600 text-white hover:bg-indigo-700"
+            className="w-full h-11 cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
             onClick={handleSave}
             disabled={saving || addingPages || (touched && !canSave)}
           >

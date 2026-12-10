@@ -91,8 +91,7 @@ export function CategoryDrawer({
   return (
     <Drawer open={open} onOpenChange={(isOpen) => { if (!isOpen) handleClose(); }}>
       <DrawerContent
-        className="max-w-3xl mx-auto bg-blur-image"
-        // Escape in a non-empty icon search clears the search (IconPicker) instead
+                // Escape in a non-empty icon search clears the search (IconPicker) instead
         // of closing the drawer. The dialog listens in the capture phase, so the
         // search box can't stop it on its own.
         onEscapeKeyDown={(e) => {
@@ -100,14 +99,15 @@ export function CategoryDrawer({
           if (el instanceof HTMLInputElement && el.type === "search" && el.value) e.preventDefault();
         }}
       >
-        <DrawerHeader>
+        <DrawerHeader className="text-left">
+          <p className="kicker">{isEdit ? "Custom category" : "New category"}</p>
           <DrawerTitle>{isEdit ? "Edit Category" : "Add Category"}</DrawerTitle>
           <DrawerDescription>
             {isEdit ? "Change the name or icon. Its documents stay where they are." : "Pick an icon and a name for the new category."}
           </DrawerDescription>
         </DrawerHeader>
         <form
-          className="p-4 space-y-4 overflow-y-auto"
+          className="flex flex-col gap-4 overflow-y-auto px-4 pb-2"
           onSubmit={(e) => { e.preventDefault(); handleSubmit(); }}
         >
           <div className="space-y-1">
@@ -121,26 +121,26 @@ export function CategoryDrawer({
               aria-invalid={touched && !!titleError}
             />
             <div className="flex justify-between text-xs">
-              <span className="text-red-500" role="alert">{touched && titleError ? titleError : ""}</span>
+              <span className="text-destructive" role="alert">{touched && titleError ? titleError : ""}</span>
               <span className="text-muted-foreground">{title.length}/{CATEGORY_TITLE_MAX_LENGTH}</span>
             </div>
           </div>
 
           <div>
             <IconPicker value={icon} onChange={setIcon} />
-            {touched && !icon && <p className="text-xs text-red-500 mt-1">Choose an icon.</p>}
+            {touched && !icon && <p className="text-xs text-destructive mt-1">Choose an icon.</p>}
           </div>
           {/* Lets Enter in the name field submit the form */}
           <button type="submit" hidden />
         </form>
-        <DrawerFooter className="flex gap-4 flex-row">
-          <Button className="cursor-pointer" onClick={handleSubmit} disabled={!canSubmit} variant="outline">
-            <Send />
-            {saving ? (isEdit ? "Saving..." : "Creating...") : isEdit ? "Save" : "Submit"}
-          </Button>
-          <Button className="cursor-pointer" variant="destructive" onClick={handleClose} disabled={saving}>
+        <DrawerFooter className="flex-row gap-2">
+          <Button className="flex-1 cursor-pointer" variant="ghost" onClick={handleClose} disabled={saving}>
             <X />
             Cancel
+          </Button>
+          <Button className="flex-[2] cursor-pointer" onClick={handleSubmit} disabled={!canSubmit}>
+            <Send />
+            {saving ? (isEdit ? "Saving..." : "Creating...") : isEdit ? "Save" : "Submit"}
           </Button>
         </DrawerFooter>
       </DrawerContent>

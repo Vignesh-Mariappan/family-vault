@@ -41,8 +41,10 @@ export default function Nickname({ uid, nickname }: NicknameProps) {
 
   if (draft !== null) {
     return (
-      <div className="flex items-center gap-2">
-        <label htmlFor="nickname">Nickname</label>
+      <div className="flex flex-col gap-2">
+        <label htmlFor="nickname" className="kicker">
+          Nickname
+        </label>
         <Input
           id="nickname"
           value={draft}
@@ -53,23 +55,22 @@ export default function Nickname({ uid, nickname }: NicknameProps) {
             if (e.key === "Escape") setDraft(null);
           }}
           maxLength={NICKNAME_MAX_LENGTH}
-          className="w-64"
+          className="max-w-sm"
           autoFocus
         />
+        <p className="text-xs text-muted-foreground">Enter to save · Esc to cancel</p>
       </div>
     );
   }
 
   return (
-    <div className="flex items-center gap-2">
-      <div className="flex flex-col items-center gap-1">
-        <div className="text-md">Nickname</div>
-        <div className="flex gap-1 items-center justify-center">
-          <div className="text-lg font-medium text-white">{nickname || "No nickname set"}</div>
-          <Button variant="ghost" size="icon" aria-label="Edit nickname" onClick={() => setDraft(nickname)}>
-            <Pencil className="h-4 w-4" />
-          </Button>
-        </div>
+    <div className="flex items-center justify-between gap-3">
+      <div className="kicker">Nickname</div>
+      <div className="flex min-w-0 items-center gap-1">
+        <div className={nickname ? "truncate font-display text-lg font-semibold" : "text-sm text-muted-foreground"}>{nickname || "No nickname set"}</div>
+        <Button variant="ghost" size="icon" className="cursor-pointer" aria-label="Edit nickname" onClick={() => setDraft(nickname)}>
+          <Pencil className="h-4 w-4" />
+        </Button>
       </div>
     </div>
   );

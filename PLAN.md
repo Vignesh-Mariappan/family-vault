@@ -30,6 +30,22 @@ What was done in the refactor, what is still wrong, and what to do next, ordered
 
 **Tooling**: Vitest + Testing Library suite (100 tests); `npm run build` now type-checks (the old build shipped 18 type errors); ESLint at 0 errors (was 28); `npm ci` resolves cleanly.
 
+## 1b. UI redesign + PWA (branch `claude/ui-redesign-2026`)
+
+* New design system ("Signal"): dark by default with a light theme, a single electric-lime accent, per-category hues, Unbounded/Geist type, vault-dial brand motif, bottom dock navigation, animated entrances (reduced-motion aware). See CLAUDE.md § Design system.
+* Every screen restyled with behavior unchanged: all 100 earlier tests pass unmodified. 25 tests added (shell, theme, install detection, redirect sign-in, helpers).
+* Installable PWA: manifest, icons (incl. maskable + Apple touch), precaching service worker with update prompt, install card for Android/iOS/desktop. Chrome reports no installability errors; the shell loads offline (data still needs the network).
+* Sign-in falls back to a redirect in installed iOS apps and when popups are blocked.
+* `npm run demo` runs the real UI against the in-memory fake with a seeded family.
+
+### Known gaps from the redesign
+
+* **iOS home-screen sign-in needs the auth-domain proxy** described in README. Without it a redirect from an installed iPhone app can return signed-out (Safari storage partitioning). Not verifiable without a deployed domain and a real iPhone: test it before telling family to install.
+* The scanner and crop editor got token colors only, not a full redesign. Test on a real phone.
+* Offline: the app opens offline but shows loading states; Firestore offline persistence is deliberately off (a shared phone would keep a family's data on disk).
+* One extra render commit on first paint (from mounting the dock). Steady-state re-renders and listener counts are unchanged; Home re-renders once on upload because it now shows live counts.
+* The precache is about 2.4 MB, mostly Firebase and two copies of pdf-lib (worker + scanner). Deduplicating pdf-lib would save about 180 KB gzip.
+
 ## 2. Security: fix before trusting this with real data
 
 1. **The vault encryption key ships in the JS bundle.** `VITE_*` variables are inlined at build time, so anyone who loads the site can read `VITE_ENCRYPTION_KEY` and decrypt every stored password. Today the AES layer is obfuscation, not protection.

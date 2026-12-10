@@ -1,4 +1,4 @@
-import { signInWithPopup, signOut, type User } from "firebase/auth";
+import { getRedirectResult, signInWithPopup, signInWithRedirect, signOut, type User } from "firebase/auth";
 import { arrayRemove, arrayUnion, collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from "firebase/firestore";
 import { v4 as uuidv4 } from "uuid";
 import { auth, db, googleProvider } from "@/lib/firebase";
@@ -30,7 +30,47 @@ const newUserRecord = (user: User, email: string, role: UserRole, familyId: stri
  * isSignInCancelled) so the caller can tell the user.
  */
 export const loginWithGoogle = async (): Promise<void> => {
-  const { user } = await signInWithPopup(auth, googleProvider);
+  if (prefersRedirect()) return startRedirectSignIn();
+  let user: User;
+  try {
+    ({ user } = await signInWithPopup(auth, googleProvider));
+  } catch (error) {
+    if (REDIRECT_FALLBACK_CODES.has((error as { code?: string })?.code ?? "")) return startRedirectSignIn();
+    throw error;
+  }
+  await completeSignIn(user);
+};
+
+/**
+ * Finishes a sign-in that left the page for Google (see loginWithGoogle).
+ * Runs at startup, and only when this tab started a redirect.
+ */
+export const resumeRedirectSignIn = async (): Promise<void> => {
+  if (sessionStorage.getItem(REDIRECT_FLAG) !== "1") return;
+  sessionStorage.removeItem(REDIRECT_FLAG);
+  const result = await getRedirectResult(auth);
+  if (result?.user) await completeSignIn(result.user);
+};
+
+/** Popup errors where a full-page redirect still works. */
+const REDIRECT_FALLBACK_CODES = new Set(["auth/popup-blocked", "auth/operation-not-supported-in-this-environment"]);
+const REDIRECT_FLAG = "fv-auth-redirect";
+
+/**
+ * An installed iOS web app opens popups in a separate Safari context that
+ * often never reports back, so it signs in by redirect instead.
+ */
+const prefersRedirect = () => {
+  const standalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return standalone && /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+};
+
+const startRedirectSignIn = async () => {
+  sessionStorage.setItem(REDIRECT_FLAG, "1");
+  await signInWithRedirect(auth, googleProvider);
+};
+
+const completeSignIn = async (user: User): Promise<void> => {
   if (!user.email) throw new Error("No email returned from Google Auth");
   const email = user.email.toLowerCase();
 

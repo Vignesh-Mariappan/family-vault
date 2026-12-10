@@ -11,6 +11,7 @@ FamilyVault: a React 19 + Vite 7 + TypeScript (strict) SPA where a family stores
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Vite dev server |
+| `npm run demo` | Dev server with Firebase replaced by the test fake and a seeded family (`demo/`, `vite.demo.config.ts`). Use it for UI work and screenshots |
 | `npm run build` | **Type-checks**, then builds to `dist/` (a type error fails the build) |
 | `npm run typecheck` | `tsc -b --noEmit` for app, tests and Vite/Vitest config |
 | `npm run lint` | ESLint (must stay at 0 errors) |
@@ -27,9 +28,10 @@ src/
   main.tsx            entry: StrictMode, router, stored theme, resumes pending Storage cleanup
   app/                App (routes, lazy pages, LazyMotion, the single <Toaster/>), Layout
   features/<feature>/ screens and the components only they use
-    auth/  family/  categories/  documents/  passwords/  scanner/
+    auth/  family/  categories/  documents/  passwords/  scanner/  pwa/
   components/
-    layout/           Header, Footer
+    brand/            VaultMark, Wordmark, VaultDial (the brand motif)
+    layout/           Header, Dock (bottom nav), PageHeader, ThemeToggle, Footer
     ui/               shadcn/Radix primitives (generic, no app knowledge)
   hooks/              React hooks: data selectors (useFirestoreDoc, useFamily, useAuth) and UI helpers
   stores/             framework-free live state: docStore (Firestore docs), authStore
@@ -70,6 +72,26 @@ Dependency direction: `features → hooks → stores → lib`, and `features →
 * Category metadata (labels, routes, titles, icons) comes from `config/categories.ts`. Never hard-code a category list.
 * Tailwind v4 + shadcn. `cn()` from `lib/utils` merges class names.
 
+## Design system ("Signal")
+
+Dark is the default (`<html class="dark">` in index.html); light is a warm paper theme. The choice lives in `lib/theme.ts` (a tiny store, `useTheme()`), which also updates `<meta name="theme-color">`.
+
+* **Tokens only.** Colors come from CSS variables in `src/index.css` (`bg-background`, `bg-card`, `bg-secondary`, `text-muted-foreground`, `bg-primary`, `text-signal`, `text-ember`, `text-destructive`, ...). No `text-white`, `bg-gray-*`, `indigo-*` etc. outside the camera UI. `text-signal` is the lime readable as text in both themes; `bg-primary` is the lime fill.
+* **Hue system.** Categories, members and sites each get an OKLCH hue: set `style={{ "--hue": n }}` and use `.hue-tile` (card), `.hue-chip` (icon chip) or `.hue-ink` (text). Hues come from `hueForCategory()` (config/categories.ts), `siteHue()` (lib/passwordHints.ts) or `MEMBER_HUES`. Never pick ad-hoc colors per item.
+* **Type.** `font-display` (Unbounded) for titles and big numbers, Geist for text, `.kicker` (Geist Mono, uppercase) for labels, `.figure` for tabular numbers. Fonts are self-hosted (`@fontsource-variable/*`), so no third-party font requests.
+* **Surfaces.** `.panel` for cards, `rounded-[1.75rem]`/`rounded-[2rem]` for large containers, pill buttons. Page tops use `<PageHeader>`; empty states use `<InfoComponent>`.
+* **Motion.** CSS first: `animate-rise` with `animationDelay` for staggered entrances, `.sheen` on primary CTAs. `MotionConfig reducedMotion="user"` and a `prefers-reduced-motion` block in index.css turn motion off for people who ask.
+* **Layout.** The document scrolls (not an inner div). The fixed `Dock` needs `pb-36` on `<main>`; anything fixed to the bottom must add `.safe-bottom` for the iPhone home indicator.
+* Tests query by role/label/text, so keep accessible names stable when restyling (e.g. "Upload Document", "Add Category", "Delete Invite").
+
+## PWA
+
+* `vite-plugin-pwa` (`vite.config.ts`) generates `manifest.webmanifest` and `sw.js`. `registerType: "prompt"`: `lib/pwa.ts` shows a "Reload" toast when an update is waiting.
+* The service worker **precaches build files only**. Do not add `runtimeCaching` for Firestore, Storage or Google APIs: cached family data would outlive sign-out. All lazy chunks stay precached on purpose (an installed app runs its cached version until the user reloads, and old chunk hashes are gone from the server by then).
+* `lib/installPrompt.ts` captures `beforeinstallprompt` at startup (Android/desktop Chromium) and detects iOS; `features/pwa/InstallAppCard` shows the right instructions.
+* Sign-in: popup normally; redirect in an installed iOS app or when the popup is blocked (`services/auth.service.ts`, finished by `resumeRedirectSignIn()` in main.tsx). See README for the auth-domain setting iOS needs.
+* Icons are in `public/icons/` (any, maskable, apple-touch, favicon), drawn from the vault mark. `vercel.json` sends unknown paths to index.html but lets `/assets/*`, `sw.js` and the manifest 404 or load normally, with no-cache headers on `sw.js`.
+
 ## Testing
 
 * Firebase is replaced at the SDK boundary (`vi.mock("firebase/*")` in `src/test/setup.ts`) by `src/test/fakeFirebase.ts`: an in-memory Firestore with async `onSnapshot`, transactions, `arrayUnion`/`arrayRemove`/`deleteField` and dotted-path updates, plus Storage and Auth. It also exposes `metrics` (subscriptions, active listeners) used by perf tests.
@@ -78,6 +100,7 @@ Dependency direction: `features → hooks → stores → lib`, and `features →
 * Every test starts from a fresh "page load": setup resets the fake, both stores and `localStorage`.
 * jsdom doesn't fire `animationend`, so CSS animations are disabled in tests (otherwise closed vaul drawers stay mounted).
 * The scanner (camera, canvas, WebGL, workers) and the PDF/image compression path are not covered by tests. Verify changes there on a real phone.
+* The service worker only exists in production builds. To check installability: `npx vite build --config vite.demo.config.ts && npx vite preview --config vite.demo.config.ts`, then Chrome DevTools → Application → Manifest.
 * Add a test with every behavior change; add a regression test with every bug fix.
 
 ## Before you commit

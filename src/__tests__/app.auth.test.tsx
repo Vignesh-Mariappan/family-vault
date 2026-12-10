@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "@/test/renderApp";
 import { ALICE, seedFamily } from "@/test/fixtures";
-import { authState, db } from "@/test/fakeFirebase";
+import { auth as fakeAuth, authState, db } from "@/test/fakeFirebase";
+import { resumeRedirectSignIn } from "@/services/auth.service";
 
 const NEWBIE = { uid: "newbie", email: "newbie@example.com", displayName: "New Bie", photoURL: "https://img/n.png" };
 
@@ -49,5 +50,47 @@ describe("Sign-in", () => {
     renderApp("/profile");
     await user.click(await screen.findByRole("button", { name: /unlock your vault/i }));
     expect(await screen.findByText("Vault Members")).toBeInTheDocument();
+  });
+});
+
+describe("Sign-in by redirect (installed iOS app, blocked popup)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete (navigator as { standalone?: boolean }).standalone;
+    sessionStorage.clear();
+  });
+
+  it("an installed iPhone app redirects to Google, then finishes onboarding on return", async () => {
+    Object.defineProperty(navigator, "standalone", { value: true, configurable: true });
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)");
+    const popup = vi.spyOn(fakeAuth, "signInWithPopup");
+    authState.popupUser = NEWBIE;
+    const user = userEvent.setup();
+    renderApp("/login");
+    await user.click(await screen.findByRole("button", { name: /unlock your vault/i }));
+    await waitFor(() => expect(authState.redirectStarted).toBe(true));
+    expect(popup).not.toHaveBeenCalled();
+    expect(db.get("users/newbie")).toBeUndefined();
+
+    // The page comes back from Google: main.tsx calls resumeRedirectSignIn.
+    await resumeRedirectSignIn();
+    expect(db.get("users/newbie")).toMatchObject({ role: "Admin" });
+    expect(sessionStorage.getItem("fv-auth-redirect")).toBeNull();
+  });
+
+  it("falls back to a redirect when the browser blocks the popup", async () => {
+    authState.popupError = Object.assign(new Error("blocked"), { code: "auth/popup-blocked" });
+    authState.popupUser = NEWBIE;
+    const user = userEvent.setup();
+    renderApp("/login");
+    await user.click(await screen.findByRole("button", { name: /unlock your vault/i }));
+    await waitFor(() => expect(authState.redirectStarted).toBe(true));
+    expect(screen.queryByText(/failed to sign in|error/i)).not.toBeInTheDocument();
+  });
+
+  it("does nothing at startup when no redirect was started", async () => {
+    authState.popupUser = NEWBIE;
+    await resumeRedirectSignIn();
+    expect(authState.currentUser).toBeNull();
   });
 });

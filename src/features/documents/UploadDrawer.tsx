@@ -8,7 +8,9 @@ import {
 } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Send, X } from "lucide-react";
+import { FileText, Send, UploadCloud, X } from "lucide-react";
+import { DropZone, Field, SwitchRow } from "@/components/FormBits";
+import { formatBytes } from "@/lib/format";
 
 import { readCompressPreference, saveCompressPreference } from "./documentView";
 
@@ -57,81 +59,56 @@ export function UploadDrawer({
         if (!open) handleClose();
       }}
     >
-      <DrawerContent className="max-w-3xl mx-auto bg-blur-image">
-        <DrawerHeader>
+      <DrawerContent>
+        <DrawerHeader className="text-left">
+          <p className="kicker">New document</p>
           <DrawerTitle>Upload Documents</DrawerTitle>
         </DrawerHeader>
-        <div className="p-4 space-y-4">
-          <Input
-            placeholder="Enter document title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-
-          <div className="flex items-center gap-2">
-            <Input
-              type="file"
-              id="file-upload"
-              accept="image/*,.pdf"
-              multiple
-              onChange={handleFileChange}
-              className="hidden"
-            />
-            <label htmlFor="file-upload">
-              <Button asChild>
-                <span>Choose Files</span>
-              </Button>
-            </label>
-          </div>
-
-          <label className="flex items-start gap-2 text-sm cursor-pointer">
-            <input
-              type="checkbox"
-              className="mt-0.5 cursor-pointer"
-              checked={compress}
-              onChange={(e) => handleCompressChange(e.target.checked)}
-            />
-            <span>
-              Compress documents before uploading
-              <span className="block text-xs text-muted-foreground">
-                Photos are resized to print quality, PDFs are compressed without
-                any loss, and signed PDFs are never changed.
-              </span>
-            </span>
-          </label>
-
+        <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-2">
+          <input type="file" id="file-upload" accept="image/*,.pdf" multiple onChange={handleFileChange} className="sr-only" />
           {files && files.length > 0 ? (
-            <div className="mt-2">
-              <div>Selected Files</div>
-              <ul className="flex flex-col gap-1 max-h-40 overflow-y-auto border p-2 rounded">
+            <div className="flex flex-col gap-2">
+              <ul className="flex max-h-44 flex-col gap-1.5 overflow-y-auto" aria-label="Selected files">
                 {Array.from(files).map((file, index) => (
-                  <li className="text-xs" key={index}>
-                    {file.name}
+                  <li key={index} className="flex items-center gap-3 rounded-2xl bg-secondary/70 px-3 py-2 text-sm">
+                    <FileText className="h-4 w-4 shrink-0 text-signal" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                    <span className="figure shrink-0 text-xs text-muted-foreground">{formatBytes(file.size, 1)}</span>
                   </li>
                 ))}
               </ul>
+              <label htmlFor="file-upload" className="self-start cursor-pointer text-sm font-semibold text-signal hover:underline underline-offset-4">
+                Choose different files
+              </label>
             </div>
           ) : (
-            <p>No files selected</p>
+            <DropZone
+              htmlFor="file-upload"
+              icon={<UploadCloud className="h-5 w-5" aria-hidden />}
+              title="Choose Files"
+              hint="Photos or PDFs · pick several to keep them together"
+            />
           )}
+
+          <Field label="Title" htmlFor="upload-title">
+            <Input id="upload-title" placeholder="Enter document title" value={title} onChange={(e) => setTitle(e.target.value)} />
+          </Field>
+
+          <SwitchRow
+            checked={compress}
+            onChange={handleCompressChange}
+            title="Compress documents before uploading"
+            description="Photos are resized to print quality, PDFs are compressed without any loss, and signed PDFs are never changed."
+          />
         </div>
-        <DrawerFooter className="flex gap-4 flex-row">
-          <Button
-            className="cursor-pointer"
-            onClick={handleSubmit}
-            disabled={!title || !files || files.length === 0}
-            variant={"outline"}
-          >
-            <Send />
-            Submit
-          </Button>
-          <Button
-            className="cursor-pointer"
-            variant="destructive"
-            onClick={handleClose}
-          >
+        <DrawerFooter className="flex-row gap-2">
+          <Button className="flex-1 cursor-pointer" variant="ghost" onClick={handleClose}>
             <X />
             Cancel
+          </Button>
+          <Button className="flex-[2] cursor-pointer" onClick={handleSubmit} disabled={!title || !files || files.length === 0}>
+            <Send />
+            Submit
           </Button>
         </DrawerFooter>
       </DrawerContent>

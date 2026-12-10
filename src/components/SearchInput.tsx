@@ -31,13 +31,13 @@ export const SearchInput: React.FC<SearchInputProps> = ({
   return (
     <div className="relative w-full">
       {/* Left search icon */}
-      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+      <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
 
       <Input
         value={internalValue}
         onChange={(e) => setInternalValue(e.target.value)}
         placeholder={placeholder}
-        className="pl-9 pr-9"
+        className="rounded-full pl-11 pr-11"
         aria-label="Search"
       />
 
@@ -46,7 +46,7 @@ export const SearchInput: React.FC<SearchInputProps> = ({
         <button
           type="button"
           onClick={() => setInternalValue("")}
-          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 hover:bg-muted"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 grid h-7 w-7 place-items-center rounded-full bg-secondary hover:bg-accent"
           aria-label="Clear search"
         >
           <X className="h-4 w-4 text-muted-foreground" />

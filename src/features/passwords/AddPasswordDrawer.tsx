@@ -1,4 +1,5 @@
 import { useId, useState, type ChangeEvent } from "react"
+import { PasswordStrength } from "./PasswordStrength";
 import { Button } from "@/components/ui/button"
 import {
   Drawer,
@@ -70,20 +71,21 @@ export default function AddPasswordDrawer() {
   return (
     <Drawer open={open} onOpenChange={setOpen}>
       <DrawerTrigger asChild>
-        <Button variant="outline" className="cursor-pointer">
-          <Plus className="m-0 md:mr-1" />
-          <span className="hidden md:inline-flex">Save Password</span>
+        <Button className="sheen cursor-pointer">
+          <Plus />
+          <span className="sr-only sm:not-sr-only">Save Password</span>
         </Button>
       </DrawerTrigger>
-      <DrawerContent className="max-w-3xl mx-auto bg-blur-image">
-        <DrawerHeader>
+      <DrawerContent>
+        <DrawerHeader className="text-left">
+          <p className="kicker">New entry</p>
           <DrawerTitle>Save Your Password</DrawerTitle>
           <DrawerDescription>
             Store your login details securely.
           </DrawerDescription>
         </DrawerHeader>
 
-        <div className="grid gap-4 p-4">
+        <div className="grid gap-4 overflow-y-auto px-4 pb-2">
           <div className="grid gap-2">
             <Label htmlFor={ids.website}>Website Address</Label>
             <Input
@@ -119,18 +121,20 @@ export default function AddPasswordDrawer() {
                 onChange={handleChange}
                 placeholder="Enter the password..."
                 required
+                className="pr-12"
               />
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-0"
+                className="absolute right-1 top-1/2 h-9 w-9 -translate-y-1/2 p-0"
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 onClick={() => setShowPassword(!showPassword)}
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </Button>
             </div>
+            <PasswordStrength value={form.password} />
           </div>
 
           <div className="grid gap-2">
@@ -146,17 +150,17 @@ export default function AddPasswordDrawer() {
           </div>
         </div>
 
-        <DrawerFooter className="flex flex-row gap-4">
-          <Button className="cursor-pointer" variant={'outline'} onClick={handleSubmit} disabled={!isValid || saving}>
-          <Save />
-            Save
-          </Button>
+        <DrawerFooter className="flex-row gap-2">
           <DrawerClose asChild>
-            <Button className="cursor-pointer" variant="destructive" onClick={handleCancel}>
+            <Button className="flex-1 cursor-pointer" variant="ghost" onClick={handleCancel}>
               <X />
               Cancel
             </Button>
           </DrawerClose>
+          <Button className="flex-[2] cursor-pointer" onClick={handleSubmit} disabled={!isValid || saving}>
+            <Save />
+            Save
+          </Button>
         </DrawerFooter>
       </DrawerContent>
     </Drawer>

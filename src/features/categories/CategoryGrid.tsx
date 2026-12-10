@@ -1,26 +1,19 @@
 import { useCallback, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { m } from "framer-motion";
-import { Plus } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowUpRight, Plus } from "lucide-react";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { BUILT_IN_CATEGORIES } from "@/config/categories";
 import { useDocSelector, userPath } from "@/hooks/useFirestoreDoc";
+import { useVaultStats } from "@/hooks/useVaultStats";
 import { shallowEqual } from "@/lib/structuralSharing";
 import type { CustomCategory, UserDoc } from "@/types";
 import { CategoryDrawer } from "./CategoryDrawer";
 import CustomCategoryCard from "./CustomCategoryCard";
 
-/** Every card uses the same entrance: fade up together, no per-card delay. */
-const CARD_ENTRANCE = {
-  initial: { opacity: 0, y: 20 },
-  animate: { opacity: 1, y: 0 },
-  transition: { duration: 0.2 },
-};
-
-const CARD_CLASS =
-  "flex flex-col items-center liquid-glass-ui p-4 cursor-pointer h-40 justify-center shadow-md hover:scale-105 transition";
+/** A category tile: hue-tinted, count top-right, name bottom-left. */
+const TILE_CLASS =
+  "hue-tile group relative flex min-h-36 cursor-pointer flex-col justify-between gap-6 rounded-[1.75rem] p-4 text-left animate-rise transition-transform duration-300 hover:-translate-y-1 active:scale-[0.98] outline-none focus-visible:ring-4 focus-visible:ring-signal/25";
 
 const EMPTY_CATEGORIES: CustomCategory[] = [];
 
@@ -61,6 +54,7 @@ export default function CategoryGrid() {
   const [search, setSearch] = useState("");
   // Custom categories belong to this member only (users/{memberid}.customCategories)
   const { loading, customCategories, documentCounts } = useDocSelector(userPath(memberid), selectGridData, gridDataEqual);
+  const counts = useVaultStats(memberid).byCategory;
 
   const query = normalize(search);
   const visibleDefaults = useMemo(
@@ -88,41 +82,39 @@ export default function CategoryGrid() {
   }, []);
 
   return (
-    <div className="m-4">
-      {/* Header: search and a second Add Category button, so a long list
-          doesn't hide the only way to add one at the very bottom. */}
+    <div className="flex flex-col gap-5">
+      {/* Search plus an add button up top, so a long list doesn't hide the only way to add one. */}
       {memberid && (
-        <m.div className="flex items-center gap-2 mb-4" {...CARD_ENTRANCE}>
-          <div className="flex-1 min-w-0">
-            <SearchInput value={search} onChange={setSearch} placeholder="Search categories..." debounce={150} />
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <SearchInput value={search} onChange={setSearch} placeholder="Search categories" debounce={150} />
           </div>
-          <Button
-            type="button"
-            onClick={() => openAddDrawer()}
-            className="shrink-0 flex items-center gap-2 rounded-lg bg-indigo-600 border border-indigo-600 px-4 text-sm font-semibold text-white cursor-pointer transition-all duration-200 hover:bg-indigo-700 hover:border-indigo-700"
-          >
-            <Plus className="h-4 w-4" />
-            <span className="hidden sm:inline">Add Category</span>
-            <span className="sm:hidden">Add</span>
+          <Button type="button" onClick={() => openAddDrawer()} aria-label="New category" className="h-11 shrink-0 cursor-pointer">
+            <Plus className="h-4 w-4" aria-hidden />
+            <span className="hidden sm:inline">New</span>
           </Button>
-        </m.div>
+        </div>
       )}
 
-      <div className="flex justify-center items-center flex-wrap gap-4">
-        {visibleDefaults.map(({ key, route, label, Icon }) => (
-          <m.div
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {visibleDefaults.map(({ key, route, label, Icon, hue }, index) => (
+          <Link
             key={key}
-            className="flex flex-col gap-4 w-full max-w-[220px] mx-auto"
-            onClick={() => navigate(`/categories/${memberid}/${route}`)}
-            {...CARD_ENTRANCE}
+            to={`/categories/${memberid}/${route}`}
+            style={{ "--hue": hue, animationDelay: `${index * 40}ms` } as React.CSSProperties}
+            className={TILE_CLASS}
           >
-            <Card className={CARD_CLASS}>
-              <CardContent className="flex flex-col items-center p-0">
-                <Icon size={40} className="text-white drop-shadow" />
-                <p className="mt-2 text-white">{label}</p>
-              </CardContent>
-            </Card>
-          </m.div>
+            <span className="flex items-start justify-between">
+              <span className="hue-chip grid h-11 w-11 place-items-center rounded-2xl transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110">
+                <Icon className="h-5 w-5" aria-hidden />
+              </span>
+              <span className="figure text-3xl font-semibold leading-none">{counts[key] ?? 0}</span>
+            </span>
+            <span className="flex items-end justify-between gap-2">
+              <span className="font-display text-base font-semibold tracking-tight sm:text-lg">{label}</span>
+              <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden />
+            </span>
+          </Link>
         ))}
         {ready &&
           visibleCustom.map((category) => (
@@ -131,24 +123,24 @@ export default function CategoryGrid() {
               category={category}
               userId={memberid}
               documentCount={documentCounts[category.id] ?? 0}
-              className={CARD_CLASS}
+              className={TILE_CLASS}
               onOpen={openCategory}
               onEdit={editCategory}
             />
           ))}
-        {/* Bottom Add card: hidden while searching, where it would read as a result. */}
+        {/* Add tile: hidden while searching, where it would read as a result. */}
         {ready && !query && (
-          <m.div className="flex flex-col gap-4 w-full max-w-[220px] mx-auto" {...CARD_ENTRANCE}>
-            <button
-              type="button"
-              onClick={() => openAddDrawer()}
-              aria-label="Add Category"
-              className={`${CARD_CLASS} rounded-xl border-2 border-dashed border-white/40 bg-transparent text-white`}
-            >
-              <Plus size={40} className="drop-shadow" />
-              <span className="mt-2">Add Category</span>
-            </button>
-          </m.div>
+          <button
+            type="button"
+            onClick={() => openAddDrawer()}
+            aria-label="Add Category"
+            className="group flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 rounded-[1.75rem] border-2 border-dashed border-foreground/15 text-muted-foreground transition-colors hover:border-signal/60 hover:text-foreground outline-none focus-visible:ring-4 focus-visible:ring-signal/20"
+          >
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-secondary transition-transform group-hover:rotate-90">
+              <Plus className="h-5 w-5" aria-hidden />
+            </span>
+            <span className="text-sm font-semibold">Add Category</span>
+          </button>
         )}
       </div>
 

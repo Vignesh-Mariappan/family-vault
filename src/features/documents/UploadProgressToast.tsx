@@ -43,17 +43,17 @@ export function UploadProgressToast({
         </span>
         <span className="tabular-nums">{percent}%</span>
       </div>
-      {!online && <div className="text-xs text-amber-600 mt-0.5">Waiting for connection… keep this tab open.</div>}
+      {!online && <div className="text-xs text-ember mt-0.5">Waiting for connection… keep this tab open.</div>}
       <ul className="mt-2 space-y-1.5 max-h-40 overflow-y-auto pr-1">
         {files.map((f, i) => (
           <li key={i}>
             <div className="flex justify-between gap-2 text-xs">
               <span className="truncate">{f.name}</span>
-              <span className={`shrink-0 tabular-nums ${f.status === "failed" ? "text-red-600" : "opacity-70"}`}>{statusLabel(f)}</span>
+              <span className={`shrink-0 tabular-nums ${f.status === "failed" ? "text-destructive" : "opacity-70"}`}>{statusLabel(f)}</span>
             </div>
             <div className="h-1 mt-0.5 rounded bg-black/10 overflow-hidden">
               <div
-                className={`h-full rounded transition-[width] duration-200 ${f.status === "failed" ? "bg-red-500" : "bg-primary"}`}
+                className={`h-full rounded transition-[width] duration-200 ${f.status === "failed" ? "bg-destructive" : "bg-primary"}`}
                 style={{ width: `${Math.round(fraction(f) * 100)}%` }}
               />
             </div>

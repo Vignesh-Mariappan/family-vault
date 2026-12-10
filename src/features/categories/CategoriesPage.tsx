@@ -1,8 +1,8 @@
 import { Suspense } from "react";
-import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ChevronLeft } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { TypographyH2 } from "@/components/ui/TypographyH2";
+import { Outlet, useLocation, useParams } from "react-router-dom";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { useVaultStats } from "@/hooks/useVaultStats";
+import { formatBytes, pluralize } from "@/lib/format";
 import DocumentsPageSkeleton from "@/features/documents/DocumentsPageSkeleton";
 import { useMemberName } from "@/hooks/useFamily";
 import CategoryGrid from "./CategoryGrid";
@@ -11,7 +11,6 @@ import CategoryGrid from "./CategoryGrid";
 export default function CategoriesPage() {
   const { memberid } = useParams<{ memberid: string }>();
   const location = useLocation();
-  const navigate = useNavigate();
   const liveName = useMemberName(memberid);
   // Route state is lost on refresh / deep link, so fall back to the live record.
   const userDisplayName: string = (location.state as { userDisplayName?: string } | null)?.userDisplayName || liveName;
@@ -20,23 +19,34 @@ export default function CategoriesPage() {
   const isBaseRoute = location.pathname.replace(/\/+$/, "") === `/categories/${memberid}`;
 
   return (
-    <section className="flex flex-col gap-4 items-center">
+    <section className="flex flex-col gap-8">
       {isBaseRoute ? (
         <>
-          <Button variant="default" onClick={() => navigate("/")} className="mb-4 ml-8 self-start cursor-pointer">
-            <ChevronLeft className="h-4 w-4" />
-            Back to Home
-          </Button>
-          <TypographyH2 additionalClasses="text-center mx-auto w-full my-4" text={userDisplayName} />
+          <PageHeader
+            back={{ to: "/", label: "Family" }}
+            kicker="Document vault"
+            title={userDisplayName}
+            as="h2"
+            meta={<VaultMeta uid={memberid} />}
+          />
           <CategoryGrid />
         </>
       ) : (
-        <div className="w-full">
-          <Suspense fallback={<DocumentsPageSkeleton />}>
-            <Outlet />
-          </Suspense>
-        </div>
+        <Suspense fallback={<DocumentsPageSkeleton />}>
+          <Outlet />
+        </Suspense>
       )}
     </section>
+  );
+}
+
+/** "12 documents · 14.5 MB" under the member's name. */
+function VaultMeta({ uid }: { uid: string | undefined }) {
+  const stats = useVaultStats(uid);
+  if (stats.loading) return null;
+  return (
+    <span>
+      {pluralize(stats.documents, "document")} · {pluralize(stats.files, "file")} · {formatBytes(stats.bytes, 1)}
+    </span>
   );
 }

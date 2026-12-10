@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from "react";
+import { Mail, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,12 +37,13 @@ export default function InviteMemberForm({ familyId }: { familyId: string | unde
   };
 
   return (
-    <div className="w-full max-w-md">
-      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-        <div className="grid gap-2">
-          <Label htmlFor={inputId} className={showError ? "text-destructive" : undefined}>
-            Share vault access
-          </Label>
+    <form onSubmit={handleSubmit} className="flex flex-col gap-2" noValidate>
+      <Label htmlFor={inputId} className={showError ? "kicker !text-destructive" : "kicker"}>
+        Share vault access
+      </Label>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="relative flex-1">
+          <Mail className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
             id={inputId}
             type="email"
@@ -51,19 +53,21 @@ export default function InviteMemberForm({ familyId }: { familyId: string | unde
               setEmail(e.target.value);
               setTouched(true);
             }}
+            className="rounded-full pl-11"
             aria-invalid={showError}
             aria-describedby={showError ? errorId : undefined}
           />
-          {showError && (
-            <p id={errorId} className="text-destructive text-sm">
-              Please enter a valid email address.
-            </p>
-          )}
         </div>
-        <Button className="cursor-pointer" type="submit" disabled={!valid || sending}>
+        <Button className="h-11 cursor-pointer" type="submit" disabled={!valid || sending}>
+          <Send className="h-4 w-4" aria-hidden />
           Send Invitation
         </Button>
-      </form>
-    </div>
+      </div>
+      {showError && (
+        <p id={errorId} className="text-destructive text-sm">
+          Please enter a valid email address.
+        </p>
+      )}
+    </form>
   );
 }

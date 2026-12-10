@@ -110,7 +110,7 @@ export function CropEditor({
         <span className="text-sm font-medium">Adjust corners</span>
         <Button
           size="sm"
-          className="cursor-pointer bg-indigo-600 text-white hover:bg-indigo-700"
+          className="cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
           disabled={!!problem}
           onClick={() => onApply(quad)}
         >
@@ -154,7 +154,7 @@ export function CropEditor({
               >
                 <span
                   className={`block rounded-full border-2 border-white shadow ${
-                    dragging === i ? "h-4 w-4 bg-white" : "h-6 w-6 bg-indigo-500/80"
+                    dragging === i ? "h-4 w-4 bg-white" : "h-6 w-6 bg-primary/85"
                   }`}
                 />
               </div>
@@ -175,8 +175,8 @@ export function CropEditor({
                   backgroundPosition: `${LOUPE_SIZE / 2 - active.x * box.width * LOUPE_ZOOM}px ${LOUPE_SIZE / 2 - active.y * box.height * LOUPE_ZOOM}px`,
                 }}
               >
-                <span className="absolute left-1/2 top-0 bottom-0 w-px bg-indigo-400/90" />
-                <span className="absolute top-1/2 left-0 right-0 h-px bg-indigo-400/90" />
+                <span className="absolute left-1/2 top-0 bottom-0 w-px bg-primary/90" />
+                <span className="absolute top-1/2 left-0 right-0 h-px bg-primary/90" />
               </div>
             )}
           </div>
@@ -184,7 +184,7 @@ export function CropEditor({
       </div>
 
       <div className="p-3 border-t border-white/10 space-y-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <p className={`text-xs text-center min-h-4 ${problem ? "text-red-400" : "text-white/70"}`} role="status">
+        <p className={`text-xs text-center min-h-4 ${problem ? "text-destructive" : "text-white/70"}`} role="status">
           {problem ?? (page.detected ? "Drag the corners onto the document's corners." : "No document edge found. Drag the corners onto the document's corners.")}
         </p>
         <div className="flex justify-center gap-2">

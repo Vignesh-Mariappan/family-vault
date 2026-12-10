@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
-import { m } from "framer-motion";
 import { ChevronLeft, ChevronRight, FileText, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { TypographyH2 } from "@/components/ui/TypographyH2";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { hueForCategory } from "@/config/categories";
+import { formatBytes, pluralize } from "@/lib/format";
 import { useActiveDocumentEdit } from "@/hooks/useActiveDocumentEdit";
 import { useAuthUser } from "@/hooks/useAuth";
 import { useMemberName } from "@/hooks/useFamily";
@@ -16,7 +17,7 @@ import { getActiveEdit } from "@/services/documents/activeEdit";
 import { EDIT_IN_PROGRESS_MESSAGE, type DocumentEdit } from "@/services/documents/documents.service";
 import type { StoredDocument, UserDoc } from "@/types";
 import { DocumentGridView, DocumentListView, DocumentTableView, type DocumentViewProps } from "./DocumentViews";
-import { readDocumentViewMode, saveDocumentViewMode, type DocumentViewMode } from "./documentView";
+import { documentSize, readDocumentViewMode, saveDocumentViewMode, type DocumentViewMode } from "./documentView";
 import { EditDocumentDrawer } from "./EditDocumentDrawer";
 import { UploadDrawer } from "./UploadDrawer";
 import { useDocumentMutations } from "./useDocumentMutations";
@@ -24,7 +25,6 @@ import { ViewModeToggle } from "./ViewModeToggle";
 
 const PAGE_SIZE = 10;
 const EMPTY: StoredDocument[] = [];
-const FADE_IN = { initial: { opacity: 0 }, animate: { opacity: 1 }, transition: { duration: 0.2 } };
 
 const VIEWS: Record<DocumentViewMode, (props: DocumentViewProps) => React.ReactNode> = {
   table: DocumentTableView,
@@ -118,35 +118,29 @@ export default function CategoryDocumentsPage({ category, title, emptyStateLabel
   const closeEdit = useCallback(() => setEditOpen(false), []);
 
   const View = VIEWS[viewMode];
+  const hue = hueForCategory(category);
+  const totalBytes = useMemo(() => docs.reduce((sum, d) => sum + documentSize(d), 0), [docs]);
 
   return (
-    <div className="px-4">
-      <m.div {...FADE_IN}>
-        <Button className="cursor-pointer mb-4" onClick={() => window.history.back()}>
-          <ChevronLeft className="h-4 w-4 mr-1" />
-          Back to categories
-        </Button>
-      </m.div>
+    <div className="flex flex-col gap-6" style={{ "--hue": hue } as React.CSSProperties}>
+      {/* Category glow behind the header. */}
+      <div className="pointer-events-none absolute -inset-x-40 -top-40 -z-10 h-[34rem] bg-[radial-gradient(closest-side,oklch(0.75_0.17_var(--hue)/0.2),transparent)] [background-size:70%_100%] bg-no-repeat bg-[position:20%_0]" aria-hidden />
 
-      {userDisplayName && <TypographyH2 additionalClasses="text-center mx-auto w-full my-4" text={userDisplayName} />}
+      <PageHeader
+        back={{ onClick: () => window.history.back(), label: "Categories" }}
+        hue={hue}
+        kicker={userDisplayName ? <h2 className="font-[inherit]">{userDisplayName}</h2> : "Documents"}
+        title={title}
+        meta={loading ? null : `${pluralize(docs.length, "document")} · ${formatBytes(totalBytes, 1)}`}
+        actions={
+          <Button onClick={() => setUploadOpen(true)} className="sheen cursor-pointer" aria-label="Upload Document">
+            <Upload className="h-4 w-4" aria-hidden />
+            Upload
+          </Button>
+        }
+      />
 
-      <m.h2 className="text-xl font-semibold mb-4" {...FADE_IN}>
-        {title}
-      </m.h2>
-
-      <m.div {...FADE_IN}>
-        <Button
-          onClick={() => setUploadOpen(true)}
-          className="flex items-center gap-2 rounded-lg bg-indigo-600 border border-indigo-600 px-5 py-2.5 text-sm font-semibold text-white cursor-pointer transition-all duration-200 hover:bg-indigo-700 hover:border-indigo-700"
-        >
-          <Upload className="h-4 w-4" />
-          Upload Document
-        </Button>
-      </m.div>
-
-      <div className="max-w-sm">
-        <UploadDrawer open={uploadOpen} onClose={closeUpload} onSubmit={upload} />
-      </div>
+      <UploadDrawer open={uploadOpen} onClose={closeUpload} onSubmit={upload} />
 
       {canModify && (
         <EditDocumentDrawer
@@ -158,20 +152,20 @@ export default function CategoryDocumentsPage({ category, title, emptyStateLabel
         />
       )}
 
-      <m.div className="my-4 flex flex-wrap items-center justify-between gap-3" {...FADE_IN}>
-        <div className="w-full max-w-sm">
-          <SearchInput value={search} onChange={setSearch} placeholder="Search your document by name..." />
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <SearchInput value={search} onChange={setSearch} placeholder="Search by name" />
         </div>
         <ViewModeToggle value={viewMode} onChange={handleViewModeChange} />
-      </m.div>
+      </div>
 
-      <div className="mt-6">
-        {paginatedData.length > 0 ? (
-          <TooltipProvider>
-            <View documents={paginatedData} onEdit={openEditor} onDelete={handleDelete} activeEditId={activeEditId} canModify={canModify} />
-            <div className="flex items-center justify-center gap-4 mt-4">
+      {paginatedData.length > 0 ? (
+        <TooltipProvider>
+          <View documents={paginatedData} onEdit={openEditor} onDelete={handleDelete} activeEditId={activeEditId} canModify={canModify} />
+          {pageCount > 1 && (
+            <nav aria-label="Pages" className="mx-auto flex items-center gap-1 rounded-full border bg-surface p-1 backdrop-blur">
               <Button
-                variant="outline"
+                variant="ghost"
                 className="cursor-pointer"
                 disabled={page === 1}
                 onClick={() => setPage(page - 1)}
@@ -180,11 +174,11 @@ export default function CategoryDocumentsPage({ category, title, emptyStateLabel
               >
                 <ChevronLeft className="h-4 w-4" />
               </Button>
-              <span>
+              <span className="figure px-3 text-sm">
                 Page {page} of {pageCount || 1}
               </span>
               <Button
-                variant="outline"
+                variant="ghost"
                 className="cursor-pointer"
                 disabled={page === pageCount || pageCount === 0}
                 onClick={() => setPage(page + 1)}
@@ -193,19 +187,26 @@ export default function CategoryDocumentsPage({ category, title, emptyStateLabel
               >
                 <ChevronRight className="h-4 w-4" />
               </Button>
-            </div>
-          </TooltipProvider>
-        ) : loading ? null : (
-          <div className="flex flex-col items-center justify-center py-8 bg-muted rounded-lg border border-dashed border-gray-300">
-            <FileText className="h-8 w-8 text-muted-foreground mb-2" />
-            <p className="text-muted-foreground text-base font-medium">
-              {search && docs.length > 0
-                ? `No documents match “${search}”.`
-                : `No ${emptyStateLabel ?? category.toLowerCase()} documents uploaded yet.`}
-            </p>
-          </div>
-        )}
-      </div>
+            </nav>
+          )}
+        </TooltipProvider>
+      ) : loading ? null : (
+        <div className="flex flex-col items-center justify-center gap-4 rounded-[2rem] border border-dashed border-foreground/15 px-6 py-14 text-center">
+          <span className="hue-chip grid h-16 w-16 place-items-center rounded-3xl">
+            <FileText className="h-7 w-7" aria-hidden />
+          </span>
+          <p className="max-w-xs text-base font-medium text-muted-foreground">
+            {search && docs.length > 0
+              ? `No documents match “${search}”.`
+              : `No ${emptyStateLabel ?? category.toLowerCase()} documents uploaded yet.`}
+          </p>
+          {!search && (
+            <Button variant="outline" className="cursor-pointer" onClick={() => setUploadOpen(true)}>
+              <Upload className="h-4 w-4" aria-hidden /> Add the first one
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -58,8 +58,8 @@ const IconTile = memo(function IconTile({
       hidden={hidden}
       style={order ? { order } : undefined}
       onClick={() => onSelect(name)}
-      className={`flex items-center justify-center h-10 w-10 rounded-md border cursor-pointer transition-colors ${
-        selected ? "bg-indigo-600 border-indigo-600 text-white" : "border-input hover:bg-accent"
+      className={`flex items-center justify-center h-11 w-11 rounded-2xl border cursor-pointer transition-[background-color,transform] duration-200 active:scale-90 ${
+        selected ? "bg-primary border-primary text-primary-foreground scale-105" : "border-input hover:bg-accent"
       }`}
     >
       <CategoryIcon name={name} className="h-5 w-5" />
@@ -99,7 +99,7 @@ export function IconPicker({
         {value && (
           // Stays visible when a search hides the selected tile.
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            Selected <CategoryIcon name={value} className="h-4 w-4 text-indigo-400" />
+            Selected <CategoryIcon name={value} className="h-4 w-4 text-signal" />
           </span>
         )}
       </div>
