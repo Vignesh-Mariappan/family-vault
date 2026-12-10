@@ -8,7 +8,7 @@ import {
   updateDocument,
   uploadDocument,
   type FileUploadProgress,
-} from "@/utils/uploadDocument";
+} from "@/services/documents/documents.service";
 import { db, fakeUrl, storageControl } from "@/test/fakeFirebase";
 import { storedDoc } from "@/test/fixtures";
 

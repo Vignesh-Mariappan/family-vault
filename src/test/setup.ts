@@ -2,6 +2,8 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { resetFakeFirebase } from "./fakeFirebase";
+import { resetAuthStore } from "@/stores/authStore";
+import { resetDocStore } from "@/stores/docStore";
 
 vi.mock("firebase/app", () => ({ initializeApp: () => ({ name: "fake-app" }) }));
 vi.mock("firebase/auth", async () => (await import("./fakeFirebase")).auth);
@@ -54,6 +56,9 @@ noAnimations.textContent = "*, *::before, *::after { animation: none !important;
 document.head.appendChild(noAnimations);
 
 beforeEach(() => {
+  // App-wide stores outlive a test's render: start every test from a fresh page load.
+  resetAuthStore();
+  resetDocStore();
   resetFakeFirebase();
   localStorage.clear();
   setMobileDevice(false);

@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import CryptoJS from "crypto-js";
-import { formatBytes } from "@/utils/utils";
-import { documentSize, formatDocumentDate, readDocumentViewMode, saveDocumentViewMode } from "@/utils/documentView";
+import { formatBytes, formatDocumentDate } from "@/lib/format";
+import { documentSize, readDocumentViewMode, saveDocumentViewMode } from "@/features/documents/documentView";
 import {
   addCustomCategory,
   deleteCustomCategory,
   normalizeCategoryTitle,
   updateCustomCategory,
   validateCategoryTitle,
-} from "@/utils/customCategories";
-import { customCategoryOptions, DEFAULT_CATEGORY_OPTIONS, findCategoryOption } from "@/utils/scan/categoryOptions";
-import { CATEGORY_ICON_NAMES, CATEGORY_ICON_SEARCH_TEXT, CATEGORY_ICONS } from "@/utils/categoryIcons";
-import { decryptPassword, encryptPassword } from "@/utils/crypto";
+} from "@/services/categories.service";
+import { customCategoryOptions, DEFAULT_CATEGORY_OPTIONS, findCategoryOption } from "@/config/categories";
+import { CATEGORY_ICON_NAMES, CATEGORY_ICON_SEARCH_TEXT, CATEGORY_ICONS } from "@/config/categoryIcons";
+import { decryptPassword, encryptPassword } from "@/lib/crypto";
 import { db, storageControl } from "@/test/fakeFirebase";
 import { storedDoc } from "@/test/fixtures";
 

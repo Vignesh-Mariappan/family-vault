@@ -6,8 +6,7 @@
 import { Profiler, type ReactNode } from "react";
 import { render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import App from "@/App";
-import { FamilyProvider } from "@/context/FamilyContext";
+import App from "@/app/App";
 
 export const commits = { count: 0, duration: 0 };
 
@@ -23,9 +22,7 @@ export const renderApp = (path = "/") => {
       }}
     >
       <MemoryRouter initialEntries={[path]}>
-        <FamilyProvider>
-          <App />
-        </FamilyProvider>
+        <App />
       </MemoryRouter>
     </Profiler>
   );

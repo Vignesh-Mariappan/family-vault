@@ -1,0 +1,46 @@
+users/
+  uid123/
+    email: "john@example.com"
+    role: "Admin"
+    familyId: "family123"
+    customCategories:               # categories this user created (Add Category); theirs alone
+      - id: "c_3f9a..."             # generated; used as the documents key and Storage folder
+        title: "Insurance"          # 1-20 chars, unique per user, can't reuse a built-in label
+        icon: "ShieldCheck"         # key of CATEGORY_ICONS (src/config/categoryIcons.ts)
+        createdAt: "ISO-8601 string"
+        updatedAt: "ISO-8601 string"  # optional; set when title/icon is edited (id never changes)
+      # Deleting a custom category removes its Storage files first, then this
+      # entry and documents.<id> in one transaction.
+    documents:                      # map: category key -> [ DocEntry ]
+      PERSONAL | PROFESSIONAL | HEALTH | INVESTMENTS | EDUCATIONAL | HOME: [ DocEntry ]
+      c_3f9a...: [ DocEntry ]       # one key per custom category id
+      # Keys are created lazily by arrayUnion on the first upload.
+
+DocEntry:
+  id: "uuid"
+  title: "Policy 2026"
+  uploadedAt: "ISO-8601 string"
+  updatedAt: "ISO-8601 string"      # optional; set when the document is edited
+  files: [ { name, url, type, size, originalSize? } ]   # never empty (an edit must leave ≥1 file); names unique (case-insensitive)
+  # originalSize is set only when the file was compressed before upload.
+  # Edits (src/services/documents/documents.service.ts updateDocument) rewrite documents.<categoryKey>
+  # in a transaction; removed files are deleted from Storage after it commits.
+
+Firebase Storage path for each file:
+  documents/{uid}/{categoryKey}/{documentId}/{fileName}                 # uploaded with the document
+  documents/{uid}/{categoryKey}/{documentId}/{8-hex-chars}_{fileName}   # added later by an edit
+  documents/{uid}/{categoryKey}/{title}/{fileName}                      # very old uploads
+  # The random prefix on files added by an edit means a new file can never land on the
+  # path of a removed file whose deletion is still pending. Always reach files by `url`.
+
+families/
+  family123/
+    createdBy: "uid123"
+    members: ["uid123", "uid456"]
+    invites: ["someone@example.com"]
+  documents/
+    doc123/
+      title: "Passport.pdf"
+      uploadedBy: "uid456"
+      url: "https://..."
+      category: "Personal"

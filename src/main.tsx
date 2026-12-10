@@ -1,13 +1,23 @@
-import { createRoot } from 'react-dom/client'
-import './index.css'
-import App from './App.tsx'
-import { BrowserRouter } from 'react-router-dom'
-import { FamilyProvider } from './context/FamilyContext.tsx'
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter } from "react-router-dom";
+import "./index.css";
+import App from "./app/App";
+import { readLocal, STORAGE_KEYS } from "./lib/localStore";
+import { applyStoredTheme } from "./lib/theme";
 
-createRoot(document.getElementById('root')!).render(
+applyStoredTheme();
+
+// Files a failed upload or delete left behind are retried at startup. The
+// check is synchronous so Cloud Storage only loads when there is work to do.
+if (readLocal(STORAGE_KEYS.pendingStorageCleanup)) {
+  void import("./services/documents/storageCleanup").then((m) => m.startStorageCleanup());
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
     <BrowserRouter>
-      <FamilyProvider>
-        <App />
-      </FamilyProvider>
+      <App />
     </BrowserRouter>
-)
+  </StrictMode>
+);

@@ -15,7 +15,12 @@ type Data = Record<string, any>;
 // ------------------------------------------------------------- helpers ---
 
 export class FakeTimestamp {
-  constructor(public seconds: number, public nanoseconds: number) {}
+  seconds: number;
+  nanoseconds: number;
+  constructor(seconds: number, nanoseconds: number) {
+    this.seconds = seconds;
+    this.nanoseconds = nanoseconds;
+  }
   static fromDate(date: Date) {
     const ms = date.getTime();
     return new FakeTimestamp(Math.floor(ms / 1000), (ms % 1000) * 1_000_000);
