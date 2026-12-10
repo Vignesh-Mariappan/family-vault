@@ -89,8 +89,8 @@ Dark is the default (`<html class="dark">` in index.html); light is a warm paper
 * `vite-plugin-pwa` (`vite.config.ts`) generates `manifest.webmanifest` and `sw.js`. `registerType: "prompt"`: `lib/pwa.ts` shows a "Reload" toast when an update is waiting.
 * The service worker **precaches build files only**. Do not add `runtimeCaching` for Firestore, Storage or Google APIs: cached family data would outlive sign-out. All lazy chunks stay precached on purpose (an installed app runs its cached version until the user reloads, and old chunk hashes are gone from the server by then).
 * `lib/installPrompt.ts` captures `beforeinstallprompt` at startup (Android/desktop Chromium) and detects iOS; `features/pwa/InstallAppCard` shows the right instructions.
-* Sign-in: popup normally; redirect in an installed iOS app or when the popup is blocked (`services/auth.service.ts`, finished by `resumeRedirectSignIn()` in main.tsx). See README for the auth-domain setting iOS needs.
-* Icons are in `public/icons/` (any, maskable, apple-touch, favicon), drawn from the vault mark. `vercel.json` sends unknown paths to index.html but lets `/assets/*`, `sw.js` and the manifest 404 or load normally, with no-cache headers on `sw.js`.
+* Sign-in: popup in browser tabs; redirect in any installed app (`isStandalone()`, lib/standalone.ts) or when the popup is blocked, finished by `resumeRedirectSignIn()` in main.tsx. An installed app sets `authDomain` to its own origin (`resolveAuthDomain`), and `api/firebase-auth.ts` (a Vercel Function, self-contained: the package is ESM, so no relative imports there) proxies `/__/auth/*` and `/__/firebase/*` to `<project>.firebaseapp.com`. Redirects only survive storage partitioning that way. The OAuth client must list `https://<domain>/__/auth/handler` (README).
+* Icons are in `public/icons/` (any, maskable, apple-touch, favicon), drawn from the vault mark. `vercel.json` routes `/__/auth|firebase/*` to the proxy first, then sends unknown paths to index.html except `/api/*`, `/__/*`, `/assets/*`, `sw.js` and the manifest (tested in `pwa.signin.test.ts`), with no-cache headers on `sw.js`.
 
 ## Testing
 

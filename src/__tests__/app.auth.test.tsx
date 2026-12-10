@@ -88,6 +88,33 @@ describe("Sign-in by redirect (installed iOS app, blocked popup)", () => {
     expect(screen.queryByText(/failed to sign in|error/i)).not.toBeInTheDocument();
   });
 
+  it("an installed Android/desktop app signs in by redirect, not a popup that can't report back", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((q: string) => ({ matches: q === "(display-mode: standalone)", addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+    const popup = vi.spyOn(fakeAuth, "signInWithPopup");
+    authState.popupUser = NEWBIE;
+    const user = userEvent.setup();
+    renderApp("/login");
+    await user.click(await screen.findByRole("button", { name: /unlock your vault/i }));
+    await waitFor(() => expect(authState.redirectStarted).toBe(true));
+    expect(popup).not.toHaveBeenCalled();
+
+    // Coming back from Google, even if the tab's sessionStorage was lost.
+    sessionStorage.clear();
+    await resumeRedirectSignIn();
+    expect(db.get("users/newbie")).toMatchObject({ role: "Admin" });
+  });
+
+  it("a normal browser tab still uses the popup", async () => {
+    const popup = vi.spyOn(fakeAuth, "signInWithPopup");
+    authState.popupUser = NEWBIE;
+    const user = userEvent.setup();
+    renderApp("/login");
+    await user.click(await screen.findByRole("button", { name: /unlock your vault/i }));
+    await waitFor(() => expect(db.get("users/newbie")).toBeDefined());
+    expect(popup).toHaveBeenCalledOnce();
+    expect(authState.redirectStarted).toBe(false);
+  });
+
   it("does nothing at startup when no redirect was started", async () => {
     authState.popupUser = NEWBIE;
     await resumeRedirectSignIn();

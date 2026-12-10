@@ -40,7 +40,7 @@ What was done in the refactor, what is still wrong, and what to do next, ordered
 
 ### Known gaps from the redesign
 
-* **iOS home-screen sign-in needs the auth-domain proxy** described in README. Without it a redirect from an installed iPhone app can return signed-out (Safari storage partitioning). Not verifiable without a deployed domain and a real iPhone: test it before telling family to install.
+* **Installed-app sign-in** goes by redirect through the same-origin auth proxy (`api/firebase-auth.ts`). It needs `https://<domain>/__/auth/handler` in the Google OAuth client's redirect URIs (README). Verify on a real iPhone, Android phone and desktop install after each auth change.
 * The scanner and crop editor got token colors only, not a full redesign. Test on a real phone.
 * Offline: the app opens offline but shows loading states; Firestore offline persistence is deliberately off (a shared phone would keep a family's data on disk).
 * One extra render commit on first paint (from mounting the dock). Steady-state re-renders and listener counts are unchanged; Home re-renders once on upload because it now shows live counts.
