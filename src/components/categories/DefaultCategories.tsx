@@ -5,14 +5,16 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import useGetUserData from '@/hooks/useGetUserData';
-import { CategoryIcon } from './CategoryIcon';
+import CustomCategoryCard from './CustomCategoryCard';
 import type { CustomCategory } from '@/utils/types';
-import { AddCategoryDrawer } from './AddCategoryDrawer';
+import { CategoryDrawer } from './CategoryDrawer';
 
 const DefaultCategories = () => {
   const { memberid } = useParams<{ memberid: string }>();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editing, setEditing] = useState<CustomCategory | null>(null);
   // Custom categories belong to this member only (users/{memberid}.customCategories)
   const { userData } = useGetUserData(memberid);
   const customCategories: CustomCategory[] = userData?.customCategories ?? [];
@@ -88,22 +90,17 @@ const DefaultCategories = () => {
             </Card>
         </motion.div>
         ))}
-        {customCategories.map((cat, index) => (
-        <motion.div
+        {memberid && customCategories.map((cat, index) => (
+        <CustomCategoryCard
             key={cat.id}
-            className="flex flex-col gap-4 w-full max-w-[220px] mx-auto"
-            onClick={() => navigate(`/categories/${memberid}/custom/${cat.id}`)}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2, delay: Math.min(index, 5) * 0.1 }}
-        >
-            <Card className={cardClass}>
-                <CardContent className="flex flex-col items-center p-0">
-                    <CategoryIcon name={cat.icon} size={40} className="text-white drop-shadow" />
-                    <p className="mt-2 text-white text-center break-words max-w-full">{cat.title}</p>
-                </CardContent>
-            </Card>
-        </motion.div>
+            category={cat}
+            userId={memberid}
+            documentCount={userData?.documents?.[cat.id]?.length ?? 0}
+            index={index}
+            className={cardClass}
+            onOpen={() => navigate(`/categories/${memberid}/custom/${cat.id}`)}
+            onEdit={() => { setEditing(cat); setEditOpen(true); }}
+        />
         ))}
         {memberid && (
         <motion.div
@@ -124,11 +121,22 @@ const DefaultCategories = () => {
         </motion.div>
         )}
         {memberid && (
-        <AddCategoryDrawer
+        <CategoryDrawer
             open={drawerOpen}
             onClose={() => setDrawerOpen(false)}
             userId={memberid}
             existingCategories={customCategories}
+        />
+        )}
+        {memberid && editing && (
+        // keyed by id + last edit so the form always starts from the category's current title/icon
+        <CategoryDrawer
+            key={`${editing.id}:${editing.updatedAt ?? editing.createdAt}`}
+            open={editOpen}
+            onClose={() => setEditOpen(false)}
+            userId={memberid}
+            existingCategories={customCategories}
+            category={editing}
         />
         )}
     </div>

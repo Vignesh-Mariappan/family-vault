@@ -8,6 +8,9 @@ users/
         title: "Insurance"          # 1-20 chars, unique per user, can't reuse a built-in label
         icon: "ShieldCheck"         # key of CATEGORY_ICONS (src/utils/categoryIcons.ts)
         createdAt: "ISO-8601 string"
+        updatedAt: "ISO-8601 string"  # optional; set when title/icon is edited (id never changes)
+      # Deleting a custom category removes its Storage files first, then this
+      # entry and documents.<id> in one transaction.
     documents:                      # map: category key -> [ DocEntry ]
       PERSONAL | PROFESSIONAL | HEALTH | INVESTMENTS | EDUCATIONAL | HOME: [ DocEntry ]
       c_3f9a...: [ DocEntry ]       # one key per custom category id

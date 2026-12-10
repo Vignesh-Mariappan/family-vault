@@ -18,6 +18,7 @@ export type CustomCategory = {
   title: string;     // 1–20 chars, unique per user (case-insensitive)
   icon: string;      // key of CATEGORY_ICONS in utils/categoryIcons.tsx
   createdAt: string; // ISO-8601
+  updatedAt?: string; // ISO-8601, set on edit
 };
 
 export type PasswordType = {
