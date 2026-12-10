@@ -82,7 +82,7 @@ export function CategoryDrawer({
 
   return (
     <Drawer open={open} onOpenChange={(isOpen) => { if (!isOpen) handleClose(); }}>
-      <DrawerContent className="max-h-[90vh]">
+      <DrawerContent className="max-w-3xl mx-auto bg-blur-image">
         <DrawerHeader>
           <DrawerTitle>{isEdit ? "Edit Category" : "Add Category"}</DrawerTitle>
           <DrawerDescription>
@@ -111,7 +111,12 @@ export function CategoryDrawer({
 
           <div>
             <p className="text-sm mb-2">Choose an icon</p>
-            <div role="radiogroup" aria-label="Category icon" className="grid grid-cols-6 sm:grid-cols-7 gap-2 max-h-56 overflow-y-auto p-1">
+            {/* Fixed 40px tiles that wrap: the same compact look on phones and desktops. */}
+            <div
+              role="radiogroup"
+              aria-label="Category icon"
+              className="grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] justify-items-center gap-2 max-h-[9.5rem] overflow-y-auto p-1"
+            >
               {CATEGORY_ICON_NAMES.map((name) => (
                 <button
                   key={name}
@@ -121,7 +126,7 @@ export function CategoryDrawer({
                   aria-label={name}
                   title={name}
                   onClick={() => setIcon(name)}
-                  className={`flex items-center justify-center aspect-square rounded-md border cursor-pointer transition ${
+                  className={`flex items-center justify-center h-10 w-10 rounded-md border cursor-pointer transition ${
                     icon === name
                       ? "bg-indigo-600 border-indigo-600 text-white"
                       : "border-input hover:bg-accent"

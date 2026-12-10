@@ -13,14 +13,15 @@ interface CustomCategoryCardProps {
   category: CustomCategory;
   userId: string;
   documentCount: number;
-  index: number;
+  /** Entrance animation delay in seconds, set by the grid so cards appear in sequence. */
+  delay: number;
   className: string;
   onOpen: () => void;
   onEdit: () => void;
 }
 
 /** Card for a user-created category, with Edit and Delete actions (built-in cards have neither). */
-const CustomCategoryCard = ({ category, userId, documentCount, index, className, onOpen, onEdit }: CustomCategoryCardProps) => {
+const CustomCategoryCard = ({ category, userId, documentCount, delay, className, onOpen, onEdit }: CustomCategoryCardProps) => {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -43,7 +44,7 @@ const CustomCategoryCard = ({ category, userId, documentCount, index, className,
       className="relative flex flex-col gap-4 w-full max-w-[220px] mx-auto"
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, delay: Math.min(index, 5) * 0.1 }}
+      transition={{ duration: 0.2, delay }}
     >
       <Card className={className} onClick={onOpen}>
         <CardContent className="flex flex-col items-center p-0">
