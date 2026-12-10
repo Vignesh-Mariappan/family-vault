@@ -16,7 +16,6 @@ const Professional = React.lazy(() => import("./components/categories/Profession
 const Health = React.lazy(() => import("./components/categories/Health"));
 const Investments = React.lazy(() => import("./components/categories/Investments"));
 const HomeCategory = React.lazy(() => import("./components/categories/HomeCategory"));
-const Medical = React.lazy(() => import("./components/categories/Medical"));
 
 function App() {
   useEffect(() => {
@@ -75,7 +74,6 @@ function App() {
           <Route path="health" element={<Health />} />
           <Route path="investments" element={<Investments />} />
           <Route path="home" element={<HomeCategory />} />
-          <Route path="medical" element={<Medical />} />
         </Route>
       </Route>
     </Routes>

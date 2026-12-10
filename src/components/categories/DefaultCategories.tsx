@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { FaIdCard, FaGraduationCap, FaBriefcase, FaHeart, FaWallet, FaHome, FaNotesMedical } from 'react-icons/fa'
+import { FaIdCard, FaGraduationCap, FaBriefcase, FaHeart, FaWallet, FaHome } from 'react-icons/fa'
 import { Card, CardContent } from '../ui/card'
 import { useNavigate, useParams } from 'react-router-dom';
 
@@ -57,14 +57,6 @@ const DefaultCategories = () => {
             gradient: 'bg-gradient-to-br from-gray-300 via-gray-400 to-gray-500',
             // textColor: 'text-gray-800',
             // fontColor: 'text-gray-800',
-            textColor: 'text-white',
-            fontColor: 'text-white',
-        },
-        {
-            label: 'Medical',
-            icon: <FaNotesMedical size={40} className="text-white drop-shadow" />,
-            route: 'medical',
-            gradient: 'bg-gradient-to-br from-teal-300 via-teal-400 to-teal-500',
             textColor: 'text-white',
             fontColor: 'text-white',
         },
