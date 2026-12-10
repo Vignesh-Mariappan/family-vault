@@ -2,8 +2,10 @@ import { motion } from 'framer-motion'
 import { FaIdCard, FaGraduationCap, FaBriefcase, FaHeart, FaWallet, FaHome } from 'react-icons/fa'
 import { Card, CardContent } from '../ui/card'
 import { useNavigate, useParams } from 'react-router-dom';
-import { useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
+import { Button } from '../ui/button';
+import { SearchInput } from '../SearchInput';
 import useGetUserData from '@/hooks/useGetUserData';
 import CustomCategoryCard from './CustomCategoryCard';
 import type { CustomCategory } from '@/utils/types';
@@ -61,42 +63,78 @@ const DEFAULT_CATEGORIES = [
     fontColor: 'text-white',
   },
 ];
-const DEFAULT_CATEGORY_COUNT = DEFAULT_CATEGORIES.length;
+/** Every card uses the same entrance: fade up together, no per-card delay. */
+const CARD_ENTRANCE = {
+  initial: { opacity: 0, y: 20 },
+  animate: { opacity: 1, y: 0 },
+  transition: { duration: 0.2 },
+};
 
-/** Cards fade up one after another, STAGGER_STEP apart. */
-const STAGGER_STEP = 0.2;
+/** Case- and accent-insensitive, so "medical" finds "Médical" and "HOME" finds "Home". */
+const normalize = (text: string) =>
+  text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 const DefaultCategories = () => {
   const { memberid } = useParams<{ memberid: string }>();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [newCategoryTitle, setNewCategoryTitle] = useState('');
   const [editOpen, setEditOpen] = useState(false);
   const [editing, setEditing] = useState<CustomCategory | null>(null);
+  const [search, setSearch] = useState('');
   // Custom categories belong to this member only (users/{memberid}.customCategories)
   const { userData, loading } = useGetUserData(memberid);
-  // Delays are measured from page load, not from when a card mounts: custom
-  // categories arrive from Firestore a moment later, and one created minutes
-  // later should appear at once rather than wait its turn in the sequence.
-  const pageLoadedAt = useRef(performance.now());
-  const staggerDelay = (position: number) =>
-    Math.max(
-      0,
-      position * STAGGER_STEP -
-        (performance.now() - pageLoadedAt.current) / 1000
-    );
-  const customCategories: CustomCategory[] = userData?.customCategories ?? [];
+  const customCategories: CustomCategory[] = useMemo(
+    () => userData?.customCategories ?? [],
+    [userData?.customCategories]
+  );
   const cardClass = 'flex flex-col items-center liquid-glass-ui p-4 cursor-pointer h-40 justify-center shadow-md hover:scale-105 transition';
 
+  const query = normalize(search);
+  const visibleDefaults = useMemo(
+    () => (query ? DEFAULT_CATEGORIES.filter((c) => normalize(c.label).includes(query)) : DEFAULT_CATEGORIES),
+    [query]
+  );
+  const visibleCustom = useMemo(
+    () => (query ? customCategories.filter((c) => normalize(c.title).includes(query)) : customCategories),
+    [query, customCategories]
+  );
+  const ready = !!memberid && !loading;
+  const noMatches = ready && !!query && visibleDefaults.length === 0 && visibleCustom.length === 0;
+
+  const openAddDrawer = (title = '') => {
+    setNewCategoryTitle(title);
+    setDrawerOpen(true);
+  };
+
   return (
-    <div className="flex justify-center items-center flex-wrap gap-4 m-4">
-        {DEFAULT_CATEGORIES.map((cat, index) => (
+    <div className="m-4">
+      {/* Header: search and a second Add Category button, so a long list
+          doesn't hide the only way to add one at the very bottom. */}
+      {memberid && (
+        <motion.div className="flex items-center gap-2 mb-4" {...CARD_ENTRANCE}>
+          <div className="flex-1 min-w-0">
+            <SearchInput value={search} onChange={setSearch} placeholder="Search categories..." debounce={150} />
+          </div>
+          <Button
+            type="button"
+            onClick={() => openAddDrawer()}
+            className="shrink-0 flex items-center gap-2 rounded-lg bg-indigo-600 border border-indigo-600 px-4 text-sm font-semibold text-white cursor-pointer transition-all duration-200 hover:bg-indigo-700 hover:border-indigo-700"
+          >
+            <Plus className="h-4 w-4" />
+            <span className="hidden sm:inline">Add Category</span>
+            <span className="sm:hidden">Add</span>
+          </Button>
+        </motion.div>
+      )}
+
+      <div className="flex justify-center items-center flex-wrap gap-4">
+        {visibleDefaults.map((cat) => (
         <motion.div
             key={cat.route}
             className="flex flex-col gap-4 w-full max-w-[220px] mx-auto"
             onClick={() => navigate(`/categories/${memberid}/${cat.route}`)}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2, delay: staggerDelay(index) }}
+            {...CARD_ENTRANCE}
         >
             <Card className={`flex flex-col items-center  liquid-glass-ui p-4 cursor-pointer h-40 justify-center shadow-md hover:scale-105 transition`}>
         <CardContent className="flex flex-col items-center p-0">
@@ -106,30 +144,23 @@ const DefaultCategories = () => {
             </Card>
         </motion.div>
         ))}
-        {/* Wait for the member's data so custom cards and the Add button take their
-            place in the sequence right after the 6 built-in cards. */}
-        {memberid && !loading && customCategories.map((cat, index) => (
+        {ready && visibleCustom.map((cat) => (
         <CustomCategoryCard
             key={cat.id}
             category={cat}
             userId={memberid}
             documentCount={userData?.documents?.[cat.id]?.length ?? 0}
-            delay={staggerDelay(DEFAULT_CATEGORY_COUNT + index)}
             className={cardClass}
             onOpen={() => navigate(`/categories/${memberid}/custom/${cat.id}`)}
             onEdit={() => { setEditing(cat); setEditOpen(true); }}
         />
         ))}
-        {memberid && !loading && (
-        <motion.div
-            className="flex flex-col gap-4 w-full max-w-[220px] mx-auto"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2, delay: staggerDelay(DEFAULT_CATEGORY_COUNT + customCategories.length) }}
-        >
+        {/* Bottom Add card: hidden while searching, where it would read as a result. */}
+        {ready && !query && (
+        <motion.div className="flex flex-col gap-4 w-full max-w-[220px] mx-auto" {...CARD_ENTRANCE}>
             <button
                 type="button"
-                onClick={() => setDrawerOpen(true)}
+                onClick={() => openAddDrawer()}
                 aria-label="Add Category"
                 className={`${cardClass} rounded-xl border-2 border-dashed border-white/40 bg-transparent text-white`}
             >
@@ -138,12 +169,25 @@ const DefaultCategories = () => {
             </button>
         </motion.div>
         )}
+      </div>
+
+      {noMatches && (
+        <div className="flex flex-col items-center gap-3 py-8 text-center" role="status">
+          <p className="text-sm text-muted-foreground">No categories match “{search.trim()}”.</p>
+          <Button type="button" variant="outline" className="cursor-pointer" onClick={() => openAddDrawer(search.trim())}>
+            <Plus className="h-4 w-4" />
+            Create “{search.trim()}”
+          </Button>
+        </div>
+      )}
+
         {memberid && (
         <CategoryDrawer
             open={drawerOpen}
             onClose={() => setDrawerOpen(false)}
             userId={memberid}
             existingCategories={customCategories}
+            initialTitle={newCategoryTitle}
         />
         )}
         {memberid && editing && (

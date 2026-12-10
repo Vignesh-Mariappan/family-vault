@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Drawer,
   DrawerContent,
@@ -31,18 +31,27 @@ export function CategoryDrawer({
   userId,
   existingCategories,
   category,
+  initialTitle = "",
 }: {
   open: boolean;
   onClose: () => void;
   userId: string;
   existingCategories: CustomCategory[];
   category?: CustomCategory | null;
+  /** Pre-fills the name when adding (e.g. from a search with no results). */
+  initialTitle?: string;
 }) {
   const isEdit = !!category;
   const [title, setTitle] = useState(category?.title ?? "");
   const [icon, setIcon] = useState<string | null>(category?.icon ?? null);
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState(false);
+
+  // The add drawer stays mounted between uses: take the latest pre-filled
+  // name each time it opens.
+  useEffect(() => {
+    if (open && !category) setTitle(initialTitle.slice(0, CATEGORY_TITLE_MAX_LENGTH));
+  }, [open, category, initialTitle]);
 
   // When editing, the category's own current title doesn't count as a duplicate.
   const others = isEdit ? existingCategories.filter((c) => c.id !== category.id) : existingCategories;
