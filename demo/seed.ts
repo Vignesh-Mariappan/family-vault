@@ -1,0 +1,125 @@
+/**
+ * Demo data: a fictional family, so the whole UI can be explored (and
+ * screenshotted) without a Firebase project. Everything lives in memory and
+ * resets on reload.
+ */
+import { authControl, authState, db, fakeUrl, storageControl, type FakeUser } from "../src/test/fakeFirebase";
+import { encryptPassword } from "../src/lib/crypto";
+
+const FAMILY = "demo-family";
+const MB = 1024 * 1024;
+
+const users: (FakeUser & { nickName: string; role: "Admin" | "Member" })[] = [
+  { uid: "maya", email: "maya@example.com", displayName: "Maya Raman", photoURL: null, nickName: "Maya", role: "Admin" },
+  { uid: "arjun", email: "arjun@example.com", displayName: "Arjun Raman", photoURL: null, nickName: "", role: "Member" },
+  { uid: "leela", email: "leela@example.com", displayName: "Leela Raman", photoURL: null, nickName: "Amma", role: "Member" },
+  { uid: "kabir", email: "kabir@example.com", displayName: "Kabir Raman", photoURL: null, nickName: "", role: "Member" },
+];
+
+let n = 0;
+const file = (uid: string, category: string, docId: string, name: string, size: number) => {
+  const path = `documents/${uid}/${category}/${docId}/${name}`;
+  const type = name.endsWith(".pdf") ? "application/pdf" : "image/jpeg";
+  storageControl.objects.set(path, { size, type });
+  return { name, url: fakeUrl(path), type, size };
+};
+const doc = (uid: string, category: string, title: string, files: [string, number][], daysAgo: number) => {
+  const id = `${uid}-${++n}`;
+  return {
+    id,
+    title,
+    uploadedAt: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
+    files: files.map(([name, size]) => file(uid, category, id, name, size)),
+  };
+};
+
+export function seedDemo() {
+  db.set(`families/${FAMILY}`, { createdBy: "maya", members: users.map((u) => u.uid), invites: ["nani@example.com"] });
+
+  const now = new Date();
+  const password = (id: string, website: string, username: string, plain: string, notes = "") => ({
+    id,
+    website,
+    username,
+    password: encryptPassword(plain),
+    notes,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  db.set("users/maya", {
+    email: "maya@example.com",
+    displayName: "Maya Raman",
+    nickName: "Maya",
+    role: "Admin",
+    familyId: FAMILY,
+    customCategories: [
+      { id: "c_vehicle", title: "Vehicle", icon: "Car", createdAt: now.toISOString() },
+      { id: "c_pets", title: "Pets", icon: "PawPrint", createdAt: now.toISOString() },
+    ],
+    documents: {
+      PERSONAL: [
+        doc("maya", "PERSONAL", "Passport", [["passport-front.jpg", 1.4 * MB], ["passport-back.jpg", 1.2 * MB]], 3),
+        doc("maya", "PERSONAL", "Aadhaar card", [["aadhaar.pdf", 420_000]], 40),
+        doc("maya", "PERSONAL", "PAN card", [["pan.jpg", 380_000]], 90),
+        doc("maya", "PERSONAL", "Driving licence", [["dl.pdf", 610_000]], 12),
+      ],
+      HEALTH: [
+        doc("maya", "HEALTH", "Annual check-up 2026", [["bloodwork.pdf", 2.1 * MB]], 6),
+        doc("maya", "HEALTH", "Vaccination card", [["vaccines.jpg", 900_000]], 200),
+      ],
+      INVESTMENTS: [doc("maya", "INVESTMENTS", "Mutual fund statement", [["mf-q3.pdf", 1.1 * MB]], 20)],
+      PROFESSIONAL: [
+        doc("maya", "PROFESSIONAL", "Offer letter", [["offer.pdf", 300_000]], 300),
+        doc("maya", "PROFESSIONAL", "Payslips 2026", [["jan.pdf", 120_000], ["feb.pdf", 118_000], ["mar.pdf", 121_000]], 2),
+      ],
+      EDUCATIONAL: [doc("maya", "EDUCATIONAL", "MBA degree", [["degree.pdf", 3.4 * MB]], 900)],
+      HOME: [doc("maya", "HOME", "Rental agreement", [["lease.pdf", 1.8 * MB]], 60)],
+      c_vehicle: [doc("maya", "c_vehicle", "Car insurance", [["policy.pdf", 700_000]], 15)],
+    },
+    passwords: [
+      password("p1", "netflix.com", "maya@example.com", "Popcorn!2026", "Family plan, 4 screens"),
+      password("p2", "Home Wi-Fi", "Raman_5G", "sunflower-terrace-42"),
+      password("p3", "hdfcbank.com", "maya.r", "B4nk#Vault", "Netbanking. OTP goes to Maya's phone."),
+      password("p4", "github.com", "maya-r", "octo-cat-99"),
+    ],
+  });
+  db.set("users/arjun", {
+    email: "arjun@example.com",
+    displayName: "Arjun Raman",
+    nickName: "",
+    role: "Member",
+    familyId: FAMILY,
+    documents: {
+      PERSONAL: [doc("arjun", "PERSONAL", "Passport", [["passport.pdf", 1.6 * MB]], 30)],
+      PROFESSIONAL: [doc("arjun", "PROFESSIONAL", "Experience letter", [["exp.pdf", 240_000]], 100)],
+      INVESTMENTS: [doc("arjun", "INVESTMENTS", "Home loan sanction", [["loan.pdf", 2.6 * MB]], 50)],
+    },
+  });
+  db.set("users/leela", {
+    email: "leela@example.com",
+    displayName: "Leela Raman",
+    nickName: "Amma",
+    role: "Member",
+    familyId: FAMILY,
+    documents: {
+      HEALTH: [
+        doc("leela", "HEALTH", "Cardiology report", [["echo.pdf", 3.1 * MB]], 9),
+        doc("leela", "HEALTH", "Prescriptions", [["rx1.jpg", 800_000], ["rx2.jpg", 760_000]], 4),
+      ],
+      HOME: [doc("leela", "HOME", "Property tax receipt", [["tax.pdf", 200_000]], 120)],
+    },
+  });
+  db.set("users/kabir", {
+    email: "kabir@example.com",
+    displayName: "Kabir Raman",
+    nickName: "",
+    role: "Member",
+    familyId: FAMILY,
+    documents: { EDUCATIONAL: [doc("kabir", "EDUCATIONAL", "Grade 10 marksheet", [["marks.pdf", 500_000]], 400)] },
+  });
+
+  authState.popupUser = users[0];
+  // ?login starts signed out, to see the sign-in screen.
+  if (!new URLSearchParams(location.search).has("login")) authControl.setUser(users[0]);
+}

@@ -1,16 +1,18 @@
 import { memo, useId, useMemo, useState } from "react";
-import { m } from "framer-motion";
-import { Copy, Eye, EyeOff, LockKeyhole, Trash2 } from "lucide-react";
+import { Copy, Eye, EyeOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { decryptPassword } from "@/lib/crypto";
 import { formatTimestamp } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { PasswordType } from "@/types";
+import { siteHue } from "@/lib/passwordHints";
+import { SiteMonogram } from "./siteMonogram";
 
-const FIELD = "text-sm flex-1 text-muted-foreground p-2.5 bg-[oklab(1_0_0_/_0.045)] rounded-md";
+const FIELD = "min-w-0 flex-1 truncate rounded-2xl bg-secondary/70 px-4 py-3 text-sm";
+const ICON_BUTTON = "h-11 w-11 shrink-0 cursor-pointer rounded-2xl bg-secondary/70 hover:bg-accent";
 
 const copy = async (text: string) => {
   try {
@@ -38,78 +40,89 @@ function PasswordDetails({ password, compact, onDelete }: PasswordDetailsProps) 
   const ids = { username: useId(), password: useId(), notes: useId() };
 
   return (
-    <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3, ease: "easeOut" }}>
-      <Card className={cn("bg-transparent", compact && "border-none shadow-none p-2")}>
-        <CardHeader className={cn(compact && "p-0")}>
-          <CardTitle className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="hidden sm:block p-3 bg-transparent rounded-md">
-                <LockKeyhole className="h-6 w-6 text-white" />
-              </div>
-              <span className="text-white">{password.website}</span>
+    <Card
+      style={{ "--hue": siteHue(password.website) } as React.CSSProperties}
+      className={cn("relative gap-0 overflow-hidden py-0 animate-rise", compact && "border-none shadow-none")}
+    >
+      {/* Header band tinted with the site's hue. */}
+      <div className="hue-tile flex items-center gap-4 !rounded-none !border-x-0 !border-t-0 px-5 py-5 sm:px-6">
+        <SiteMonogram site={password.website} className="h-14 w-14 text-2xl" />
+        <div className="min-w-0 flex-1">
+          <p className="kicker">Login</p>
+          <h3 className="truncate font-display text-xl font-semibold tracking-tight">{password.website}</h3>
+        </div>
+        <Button
+          variant="destructive"
+          size="icon"
+          aria-label="Delete password"
+          className={cn("cursor-pointer", compact && "mr-8")}
+          onClick={() => onDelete(password)}
+        >
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      </div>
+
+      <div className="flex flex-col gap-5 px-5 py-5 sm:px-6">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={ids.username} className="kicker">
+            Username / Email / Phone number
+          </Label>
+          <div className="flex items-center gap-2">
+            <div className={cn(FIELD, "select-none")} id={ids.username}>
+              {password.username}
             </div>
-            <Button variant="destructive" size="icon" aria-label="Delete password" onClick={() => onDelete(password)}>
-              <Trash2 className="h-5 w-5" />
+            <Button variant="ghost" className={ICON_BUTTON} size="icon" aria-label="Copy username" onClick={() => copy(password.username)}>
+              <Copy className="h-4 w-4" />
             </Button>
-          </CardTitle>
-        </CardHeader>
-
-        <CardContent className={cn("space-y-6 bg-transparent", compact && "p-0")}>
-          <div className="space-y-2">
-            <Label htmlFor={ids.username}>Username / Email / Phone number</Label>
-            <div className="flex items-center gap-2">
-              <div className={cn(FIELD, "select-none")} id={ids.username}>
-                {password.username}
-              </div>
-              <Button variant="outline" className="cursor-pointer" size="icon" aria-label="Copy username" onClick={() => copy(password.username)}>
-                <Copy className="h-4 w-4" />
-              </Button>
-            </div>
           </div>
+        </div>
 
-          <div className="space-y-2">
-            <Label htmlFor={ids.password}>Password</Label>
-            <div className="flex items-center gap-2">
-              <div id={ids.password} className={cn(FIELD, "select-none")}>
-                {revealed ? plain : "••••••••"}
-              </div>
-              <Button
-                variant="outline"
-                className="cursor-pointer"
-                size="icon"
-                aria-label={revealed ? "Hide password" : "Show password"}
-                onClick={() => setRevealed((r) => !r)}
-              >
-                {revealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </Button>
-              <Button
-                variant="outline"
-                className="cursor-pointer"
-                size="icon"
-                aria-label="Copy password"
-                onClick={() => copy(decryptPassword(password.password))}
-              >
-                <Copy className="h-4 w-4" />
-              </Button>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={ids.password} className="kicker">
+            Password
+          </Label>
+          <div className="flex items-center gap-2">
+            <div id={ids.password} className={cn(FIELD, "select-none font-mono tracking-wider", revealed && "text-signal")}>
+              {revealed ? plain : "••••••••"}
             </div>
+            <Button
+              variant="ghost"
+              className={ICON_BUTTON}
+              size="icon"
+              aria-label={revealed ? "Hide password" : "Show password"}
+              onClick={() => setRevealed((r) => !r)}
+            >
+              {revealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </Button>
+            <Button
+              variant="ghost"
+              className={cn(ICON_BUTTON, "bg-primary text-primary-foreground hover:bg-primary hover:brightness-105")}
+              size="icon"
+              aria-label="Copy password"
+              onClick={() => copy(decryptPassword(password.password))}
+            >
+              <Copy className="h-4 w-4" />
+            </Button>
           </div>
+        </div>
 
-          {password.notes && (
-            <div className="space-y-2">
-              <Label htmlFor={ids.notes}>Notes</Label>
-              <p id={ids.notes} className={FIELD}>
-                {password.notes}
-              </p>
-            </div>
-          )}
-
-          <div className="space-y-2">
-            <Label>Last Updated</Label>
-            <p className="text-sm text-muted-foreground">{formatTimestamp(password.updatedAt)}</p>
+        {password.notes && (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={ids.notes} className="kicker">
+              Notes
+            </Label>
+            <p id={ids.notes} className="rounded-2xl bg-secondary/70 px-4 py-3 text-sm whitespace-pre-wrap">
+              {password.notes}
+            </p>
           </div>
-        </CardContent>
-      </Card>
-    </m.div>
+        )}
+
+        <div className="flex items-center justify-between border-t pt-4">
+          <Label className="kicker">Last Updated</Label>
+          <p className="figure text-sm text-muted-foreground">{formatTimestamp(password.updatedAt)}</p>
+        </div>
+      </div>
+    </Card>
   );
 }
 

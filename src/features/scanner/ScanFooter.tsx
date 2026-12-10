@@ -23,7 +23,7 @@ const readableMessage = (error: unknown, fallback: string) => {
 };
 
 /**
- * Bottom bar on phones with a PhonePe-style scan button. Tapping it offers
+ * The scan button in the middle of the phone dock. Tapping it offers
  * the camera or the gallery (several photos at once); the scanner screen then collects more pages, crops,
  * compresses and saves them to the signed-in user's own vault (Firestore
  * rules only let a user write their own record).
@@ -180,45 +180,48 @@ export default function ScanFooter() {
 
   return (
     <>
-      <footer className="relative z-10 border-t flex justify-center pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              className="-mt-6 flex flex-col items-center gap-0.5 cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-              aria-label="Scan a document"
-            >
-              <span className="h-14 w-14 rounded-full bg-indigo-600 shadow-lg shadow-indigo-900/50 flex items-center justify-center active:scale-95 transition-transform">
-                <ScanLine className="h-7 w-7 text-white" />
-              </span>
-              <span className="text-xs font-medium">Scan</span>
-            </button>
-          </PopoverTrigger>
-          <PopoverContent side="top" sideOffset={10} className="w-60 p-1.5 bg-blur-image">
-            {/* The file picker must open inside the tap itself, or browsers block it. */}
-            <button
-              type="button"
-              className="flex w-full items-center gap-3 rounded-md px-3 py-3 text-sm cursor-pointer hover:bg-accent"
-              onClick={() => {
-                setMenuOpen(false);
-                cameraInput.current?.click();
-              }}
-            >
-              <Camera className="h-5 w-5 text-indigo-400" /> Take photo
-            </button>
-            <button
-              type="button"
-              className="flex w-full items-center gap-3 rounded-md px-3 py-3 text-sm cursor-pointer hover:bg-accent"
-              onClick={() => {
-                setMenuOpen(false);
-                galleryInput.current?.click();
-              }}
-            >
-              <ImagePlus className="h-5 w-5 text-indigo-400" /> Choose from gallery
-            </button>
-          </PopoverContent>
-        </Popover>
-      </footer>
+      <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="group relative mx-1 grid h-12 w-12 shrink-0 cursor-pointer place-items-center rounded-full bg-foreground text-background outline-none transition-transform active:scale-90 focus-visible:ring-4 focus-visible:ring-signal/30"
+            aria-label="Scan a document"
+          >
+            <span className="absolute inset-0 rounded-full border-2 border-primary/70 animate-pulse-ring" aria-hidden />
+            <ScanLine className="h-5 w-5 transition-transform group-hover:scale-110" aria-hidden />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent side="top" sideOffset={14} className="w-64 p-2">
+          <p className="kicker px-3 pt-1 pb-2">New scan</p>
+          {/* The file picker must open inside the tap itself, or browsers block it. */}
+          <button
+            type="button"
+            className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-sm font-medium cursor-pointer hover:bg-accent"
+            onClick={() => {
+              setMenuOpen(false);
+              cameraInput.current?.click();
+            }}
+          >
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary text-primary-foreground">
+              <Camera className="h-4.5 w-4.5" />
+            </span>
+            Take photo
+          </button>
+          <button
+            type="button"
+            className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-sm font-medium cursor-pointer hover:bg-accent"
+            onClick={() => {
+              setMenuOpen(false);
+              galleryInput.current?.click();
+            }}
+          >
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-secondary text-foreground">
+              <ImagePlus className="h-4.5 w-4.5" />
+            </span>
+            Choose from gallery
+          </button>
+        </PopoverContent>
+      </Popover>
 
       {/* Opens the camera directly on phones; one photo per tap. */}
       <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={onFilesPicked} />

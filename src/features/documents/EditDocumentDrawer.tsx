@@ -8,6 +8,7 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
+import { SwitchRow } from "@/components/FormBits";
 import { Button } from "@/components/ui/button";
 import { FilePlus2, RotateCcw, Save, Trash2, X } from "lucide-react";
 import type { DocumentEdit } from "@/services/documents/documents.service";
@@ -103,15 +104,16 @@ export function EditDocumentDrawer({
 
   return (
     <Drawer open={open} onOpenChange={(isOpen) => { if (!isOpen) onClose(); }}>
-      <DrawerContent className="max-w-3xl mx-auto bg-blur-image">
-        <DrawerHeader>
+      <DrawerContent>
+        <DrawerHeader className="text-left">
+          <p className="kicker">Edit</p>
           <DrawerTitle>Edit Document</DrawerTitle>
           <DrawerDescription>
             Rename it, remove files or add new ones. It must keep at least one file.
           </DrawerDescription>
         </DrawerHeader>
         <form
-          className="p-4 space-y-4 overflow-y-auto"
+          className="flex flex-col gap-4 overflow-y-auto px-4 pb-2"
           onSubmit={(e) => { e.preventDefault(); handleSubmit(); }}
         >
           <div className="space-y-1">
@@ -122,21 +124,21 @@ export function EditDocumentDrawer({
               onChange={(e) => setTitle(e.target.value)}
               aria-invalid={!!titleError}
             />
-            {titleError && <p className="text-xs text-red-500" role="alert">{titleError}</p>}
+            {titleError && <p className="text-xs text-destructive" role="alert">{titleError}</p>}
           </div>
 
           <div>
-            <div className="text-sm font-medium mb-1">Files</div>
-            <ul className="flex flex-col gap-1 max-h-48 overflow-y-auto border p-2 rounded" aria-label="Document files">
+            <div className="kicker mb-2">Files</div>
+            <ul className="flex flex-col gap-1.5 max-h-52 overflow-y-auto" aria-label="Document files">
               {existing.map((file) => {
                 const removed = removedUrls.has(file.url);
                 const isLastFile = !removed && totalCount === 1;
                 return (
-                  <li key={file.url} className="flex items-center justify-between gap-2 text-xs">
+                  <li key={file.url} className="flex items-center justify-between gap-2 rounded-2xl bg-secondary/70 py-1.5 pl-3 pr-1.5 text-sm">
                     <span className="truncate">
                       <span className={removed ? "line-through opacity-50" : ""}>{file.name}</span>
-                      <span className="ml-2 opacity-60">{formatBytes(file.size || 0, 1)}</span>
-                      {removed && <span className="ml-2 text-red-500">will be removed</span>}
+                      <span className="ml-2 text-xs opacity-60">{formatBytes(file.size || 0, 1)}</span>
+                      {removed && <span className="ml-2 text-xs text-destructive">will be removed</span>}
                     </span>
                     <Button
                       type="button"
@@ -154,17 +156,17 @@ export function EditDocumentDrawer({
                       aria-label={removed ? `Keep ${file.name}` : `Remove ${file.name}`}
                       onClick={() => toggleRemoved(file.url)}
                     >
-                      {removed ? <RotateCcw className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5 text-red-500" />}
+                      {removed ? <RotateCcw className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5 text-destructive" />}
                     </Button>
                   </li>
                 );
               })}
               {newFiles.map((file, index) => (
-                <li key={`new-${index}`} className="flex items-center justify-between gap-2 text-xs">
+                <li key={`new-${index}`} className="flex items-center justify-between gap-2 rounded-2xl border border-signal/30 bg-primary/10 py-1.5 pl-3 pr-1.5 text-sm">
                   <span className="truncate">
                     {file.name}
-                    <span className="ml-2 opacity-60">{formatBytes(file.size, 1)}</span>
-                    <span className="ml-2 text-green-600">new</span>
+                    <span className="ml-2 text-xs opacity-60">{formatBytes(file.size, 1)}</span>
+                    <span className="ml-2 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold uppercase text-primary-foreground">new</span>
                   </span>
                   <Button
                     type="button"
@@ -187,7 +189,7 @@ export function EditDocumentDrawer({
               </p>
             )}
             {totalCount === 0 && (
-              <p className="text-xs text-red-500 mt-1" role="alert">
+              <p className="text-xs text-destructive mt-1" role="alert">
                 A document needs at least one file. Keep a file or add a new one.
               </p>
             )}
@@ -203,46 +205,37 @@ export function EditDocumentDrawer({
               className="hidden"
               aria-label="Add files"
             />
-            <Button type="button" className="cursor-pointer" onClick={() => fileInputRef.current?.click()}>
+            <Button type="button" variant="outline" className="cursor-pointer" onClick={() => fileInputRef.current?.click()}>
               <FilePlus2 />
               Add Files
             </Button>
           </div>
 
           {newFiles.length > 0 && (
-            <label className="flex items-start gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                className="mt-0.5 cursor-pointer"
-                checked={compress}
-                onChange={(e) => handleCompressChange(e.target.checked)}
-              />
-              <span>
-                Compress new documents before uploading
-                <span className="block text-xs text-muted-foreground">
-                  Photos are resized to print quality, PDFs are compressed without
-                  any loss, and signed PDFs are never changed.
-                </span>
-              </span>
-            </label>
+            <SwitchRow
+              checked={compress}
+              onChange={handleCompressChange}
+              title="Compress new documents before uploading"
+              description="Photos are resized to print quality, PDFs are compressed without any loss, and signed PDFs are never changed."
+            />
           )}
 
           {editInProgress && (
-            <p className="text-xs text-amber-600" role="status">
+            <p className="rounded-2xl bg-ember/10 px-3 py-2 text-xs text-ember" role="status">
               Another document is still being updated. You can save once it has finished.
             </p>
           )}
           {/* Lets Enter in the title field submit the form */}
           <button type="submit" hidden />
         </form>
-        <DrawerFooter className="flex gap-4 flex-row">
-          <Button className="cursor-pointer" onClick={handleSubmit} disabled={!canSave} variant="outline">
-            <Save />
-            Save
-          </Button>
-          <Button className="cursor-pointer" variant="destructive" onClick={onClose}>
+        <DrawerFooter className="flex-row gap-2">
+          <Button className="flex-1 cursor-pointer" variant="ghost" onClick={onClose}>
             <X />
             Cancel
+          </Button>
+          <Button className="flex-[2] cursor-pointer" onClick={handleSubmit} disabled={!canSave}>
+            <Save />
+            Save
           </Button>
         </DrawerFooter>
       </DrawerContent>

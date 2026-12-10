@@ -1,10 +1,10 @@
 import { memo, useState } from "react";
-import { m } from "framer-motion";
 import { Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { hueForCategory } from "@/config/categories";
+import { cn } from "@/lib/utils";
 import { deleteCustomCategory } from "@/services/categories.service";
 import type { CustomCategory } from "@/types";
 import { CategoryIcon } from "./CategoryIcon";
@@ -39,26 +39,27 @@ const CustomCategoryCard = ({ category, userId, documentCount, className, onOpen
   };
 
   return (
-    <m.div
-      className="relative flex flex-col gap-4 w-full max-w-[220px] mx-auto"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2 }}
-    >
-      <Card className={className} onClick={() => onOpen(category)}>
-        <CardContent className="flex flex-col items-center p-0">
-          <CategoryIcon name={category.icon} size={40} className="text-white drop-shadow" />
-          <p className="mt-2 text-white text-center break-words max-w-full">{category.title}</p>
-        </CardContent>
-      </Card>
+    <div className="relative" style={{ "--hue": hueForCategory(category.id) } as React.CSSProperties}>
+      <button type="button" className={cn(className, "w-full")} onClick={() => onOpen(category)} disabled={deleting}>
+        <span className="flex items-start justify-between">
+          <span className="hue-chip grid h-11 w-11 place-items-center rounded-2xl transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110">
+            <CategoryIcon name={category.icon} size={20} />
+          </span>
+          <span className="figure text-3xl font-semibold leading-none">{documentCount}</span>
+        </span>
+        <span className="flex flex-col items-start gap-1 pr-16">
+          <span className="kicker !text-[0.6rem]">Custom</span>
+          <span className="font-display text-base font-semibold tracking-tight break-words sm:text-lg">{category.title}</span>
+        </span>
+      </button>
 
-      {/* Actions sit beside the card (not inside it) and stop propagation, so clicks here
+      {/* Actions sit beside the open button (not inside it) and stop propagation, so clicks here
           — including in the portalled popover — never open the category. */}
-      <div className="absolute top-2 right-2 z-10 flex gap-1" onClick={(e) => e.stopPropagation()}>
+      <div className="absolute bottom-3 right-3 z-10 flex gap-1" onClick={(e) => e.stopPropagation()}>
         <Button
-          variant="outline"
+          variant="ghost"
           size="icon"
-          className="h-7 w-7 cursor-pointer"
+          className="h-8 w-8 cursor-pointer rounded-full bg-background/50 backdrop-blur"
           aria-label={`Edit ${category.title}`}
           title="Edit category"
           onClick={() => onEdit(category)}
@@ -69,17 +70,17 @@ const CustomCategoryCard = ({ category, userId, documentCount, className, onOpen
         <Popover open={confirmOpen} onOpenChange={(open) => { if (!deleting) setConfirmOpen(open); }}>
           <PopoverTrigger asChild>
             <Button
-              variant="outline"
+              variant="ghost"
               size="icon"
-              className="h-7 w-7 cursor-pointer"
+              className="h-8 w-8 cursor-pointer rounded-full bg-background/50 backdrop-blur text-destructive hover:bg-destructive hover:text-white"
               aria-label={`Delete ${category.title}`}
               title="Delete category"
             >
-              <Trash2 className="h-3.5 w-3.5 text-red-500" />
+              <Trash2 className="h-3.5 w-3.5" />
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-64 shadow-md border bg-background" role="alertdialog" aria-label={`Delete ${category.title}`}>
-            <p className="text-sm font-medium mb-1">Delete “{category.title}”?</p>
+          <PopoverContent className="w-72" role="alertdialog" aria-label={`Delete ${category.title}`}>
+            <p className="font-display text-base font-semibold mb-1">Delete “{category.title}”?</p>
             <p className="text-sm mb-1">Are you sure you want to delete the category and its files?</p>
             <p className="text-xs text-muted-foreground mb-3">
               {documentCount > 0
@@ -98,7 +99,7 @@ const CustomCategoryCard = ({ category, userId, documentCount, className, onOpen
           </PopoverContent>
         </Popover>
       </div>
-    </m.div>
+    </div>
   );
 };
 

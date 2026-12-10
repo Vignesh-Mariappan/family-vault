@@ -270,10 +270,17 @@ export const fakeUrl = (path: string) => `${URL_PREFIX}${encodeURIComponent(path
 export type FakeUser = { uid: string; email: string | null; displayName: string | null; photoURL: string | null };
 
 const authListeners = new Set<(user: FakeUser | null) => void>();
-export const authState: { currentUser: FakeUser | null; popupUser: FakeUser | null; popupError: unknown } = {
+export const authState: {
+  currentUser: FakeUser | null;
+  popupUser: FakeUser | null;
+  popupError: unknown;
+  /** Set by signInWithRedirect; a later getRedirectResult "returns from Google" with popupUser. */
+  redirectStarted: boolean;
+} = {
   currentUser: null,
   popupUser: null,
   popupError: null,
+  redirectStarted: false,
 };
 
 const setUser = (user: FakeUser | null) => {
@@ -301,6 +308,18 @@ export const auth = {
     setUser(user);
     return { user };
   },
+  signInWithRedirect: async () => {
+    authState.redirectStarted = true;
+    // The real call navigates away and never resolves.
+    return new Promise<never>(() => {});
+  },
+  getRedirectResult: async () => {
+    if (!authState.redirectStarted) return null;
+    authState.redirectStarted = false;
+    const user = authState.popupUser!;
+    setUser(user);
+    return { user };
+  },
   signOut: async () => setUser(null),
 };
 
@@ -320,4 +339,5 @@ export const resetFakeFirebase = () => {
   authState.currentUser = null;
   authState.popupUser = null;
   authState.popupError = null;
+  authState.redirectStarted = false;
 };

@@ -15,6 +15,9 @@ import { formatBytes, pluralize } from "@/lib/format";
 import type { StoredDocument } from "@/types";
 import { CloudDownload, Download, Eye, Loader2, Pencil, Trash2 } from "lucide-react";
 import { memo, useState } from "react";
+import { cn } from "@/lib/utils";
+
+const ACTION = "h-8 w-8 sm:h-9 sm:w-9 cursor-pointer rounded-full bg-secondary/70 hover:bg-accent";
 
 export interface DocumentActionHandlers {
   onEdit: (document: StoredDocument) => void;
@@ -43,12 +46,12 @@ export const DocumentActions = memo(function DocumentActions({
   const editBlocked = activeEditId !== null;
 
   return (
-    <div className="flex justify-end gap-1.5 sm:gap-2 shrink-0">
+    <div className="flex justify-end gap-1 shrink-0">
       <Dialog>
         <Tooltip>
           <TooltipTrigger asChild>
             <DialogTrigger asChild>
-              <Button variant="outline" className="cursor-pointer" size="icon" aria-label="View files">
+              <Button variant="ghost" className={ACTION} size="icon" aria-label="View files">
                 <Eye className="h-4 w-4" />
               </Button>
             </DialogTrigger>
@@ -57,19 +60,19 @@ export const DocumentActions = memo(function DocumentActions({
         </Tooltip>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
-            <DialogTitle className="break-words pr-6">{document.title} - Files</DialogTitle>
+            <DialogTitle className="font-display text-xl break-words pr-8">{document.title} - Files</DialogTitle>
             <DialogDescription>
               {pluralize(files.length, "file")}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4 max-h-[50vh] overflow-y-auto">
             {files.map((file) => (
-              <div key={file.url} className="flex justify-between items-center gap-2">
+              <div key={file.url} className="flex justify-between items-center gap-2 rounded-2xl bg-secondary/60 py-2 pl-4 pr-2">
                 <a
                   href={file.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-blue-600 text-sm hover:underline truncate"
+                  className="text-signal text-sm font-medium hover:underline underline-offset-4 truncate"
                 >
                   {file.name}
                 </a>
@@ -105,8 +108,8 @@ export const DocumentActions = memo(function DocumentActions({
           {/* A disabled button gets no pointer events; the span keeps the tooltip working. */}
           <span tabIndex={editBlocked ? 0 : -1}>
             <Button
-              variant="outline"
-              className="cursor-pointer"
+              variant="ghost"
+              className={ACTION}
               size="icon"
               aria-label={isSaving ? "Saving changes" : "Edit document"}
               disabled={editBlocked}
@@ -130,8 +133,8 @@ export const DocumentActions = memo(function DocumentActions({
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
-            variant="outline"
-            className="cursor-pointer"
+            variant="ghost"
+            className={ACTION}
             size="icon"
             aria-label="Download as zip"
             onClick={() => downloadDocumentAsZip(document)}
@@ -148,13 +151,13 @@ export const DocumentActions = memo(function DocumentActions({
             <span tabIndex={isSaving ? 0 : -1}>
               <PopoverTrigger asChild>
                 <Button
-                  variant="outline"
-                  className="cursor-pointer"
+                  variant="ghost"
+                  className={cn(ACTION, "text-destructive hover:bg-destructive hover:text-white")}
                   size="icon"
                   aria-label="Delete document"
                   disabled={isSaving}
                 >
-                  <Trash2 className="h-4 w-4 text-red-500" />
+                  <Trash2 className="h-4 w-4" />
                 </Button>
               </PopoverTrigger>
             </span>
@@ -163,8 +166,8 @@ export const DocumentActions = memo(function DocumentActions({
             <p>{isSaving ? "Can't delete while it's being updated" : "Delete document"}</p>
           </TooltipContent>
         </Tooltip>
-        <PopoverContent className="w-40 shadow-md border bg-background">
-          <p className="text-sm mb-2">Are you sure?</p>
+        <PopoverContent className="w-48">
+          <p className="font-display font-semibold mb-3">Are you sure?</p>
           <Button
             variant="destructive"
             size="sm"

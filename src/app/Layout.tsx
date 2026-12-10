@@ -1,40 +1,36 @@
-import { lazy, Suspense, useMemo, useRef, type RefObject } from "react";
+import { Suspense, useLayoutEffect } from "react";
 import { Outlet, useLocation } from "react-router-dom";
+import Dock from "@/components/layout/Dock";
 import Footer from "@/components/layout/Footer";
 import Header from "@/components/layout/Header";
-import { useIsMobile } from "@/hooks/useIsMobile";
 
-// Phones only: desktops never download the scanner and its image pipeline.
-const ScanFooter = lazy(() => import("@/features/scanner/ScanFooter"));
-
-export interface LayoutOutletContext {
-  mainRef: RefObject<HTMLDivElement | null>;
-}
-
+/**
+ * Signed-in shell: canvas, sticky header, the page, and the floating dock.
+ * The document itself scrolls (not an inner box), so iOS status-bar tap,
+ * overscroll and the installed-app experience behave natively.
+ */
 export default function Layout() {
-  const mainRef = useRef<HTMLDivElement | null>(null);
-  const outletContext = useMemo<LayoutOutletContext>(() => ({ mainRef }), []);
   const { pathname } = useLocation();
-  const isMobile = useIsMobile();
   const isProfile = pathname.replace(/\/+$/, "") === "/profile";
 
+  // Each navigation starts at the top of the new page.
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [pathname]);
+
   return (
-    <div className="max-w-3xl mx-auto border-l border-r h-[100dvh] overflow-hidden flex flex-col">
+    <div className="relative min-h-dvh flex flex-col">
+      <div className="app-canvas" />
       <Header />
-      <div className="border-b" />
-      <main className="flex-1 overflow-auto my-4" ref={mainRef}>
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-36">
         <Suspense fallback={null}>
-          <Outlet context={outletContext} />
+          <div key={pathname} className="animate-rise">
+            <Outlet />
+          </div>
         </Suspense>
+        {isProfile && <Footer />}
       </main>
-      {/* Copyright only on the profile page; elsewhere phones get the scan button. */}
-      {isProfile ? (
-        <Footer />
-      ) : isMobile ? (
-        <Suspense fallback={null}>
-          <ScanFooter />
-        </Suspense>
-      ) : null}
+      <Dock />
     </div>
   );
 }

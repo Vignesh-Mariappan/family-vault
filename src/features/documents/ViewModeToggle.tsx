@@ -1,6 +1,7 @@
 import { memo } from "react";
-import type { DocumentViewMode } from "./documentView";
 import { LayoutGrid, List, Table2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import type { DocumentViewMode } from "./documentView";
 
 const OPTIONS: { mode: DocumentViewMode; label: string; Icon: typeof List }[] = [
   { mode: "table", label: "Table", Icon: Table2 },
@@ -8,7 +9,7 @@ const OPTIONS: { mode: DocumentViewMode; label: string; Icon: typeof List }[] = 
   { mode: "list", label: "List", Icon: List },
 ];
 
-/** Segmented control to pick how the documents are shown. */
+/** Segmented pill to pick how the documents are shown. */
 export const ViewModeToggle = memo(function ViewModeToggle({
   value,
   onChange,
@@ -17,7 +18,7 @@ export const ViewModeToggle = memo(function ViewModeToggle({
   onChange: (mode: DocumentViewMode) => void;
 }) {
   return (
-    <div role="group" aria-label="View documents as" className="inline-flex rounded-lg border bg-background/60 p-0.5">
+    <div role="group" aria-label="View documents as" className="inline-flex h-11 shrink-0 items-center rounded-full border bg-surface-2/70 p-1">
       {OPTIONS.map(({ mode, label, Icon }) => {
         const selected = value === mode;
         return (
@@ -25,14 +26,15 @@ export const ViewModeToggle = memo(function ViewModeToggle({
             key={mode}
             type="button"
             aria-pressed={selected}
+            aria-label={label}
             title={`${label} view`}
             onClick={() => onChange(mode)}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm cursor-pointer transition-colors ${
-              selected ? "bg-indigo-600 text-white" : "hover:bg-muted"
-            }`}
+            className={cn(
+              "grid h-9 w-9 cursor-pointer place-items-center rounded-full transition-[background-color,color,transform] duration-200 active:scale-90",
+              selected ? "bg-foreground text-background shadow" : "text-muted-foreground hover:text-foreground"
+            )}
           >
             <Icon className="h-4 w-4" aria-hidden />
-            <span className="hidden sm:inline">{label}</span>
           </button>
         );
       })}
