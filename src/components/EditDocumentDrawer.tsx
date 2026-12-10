@@ -16,7 +16,7 @@ import { COMPRESS_PREF_KEY } from "@/utils/compressFile";
 
 /**
  * Bottom drawer to edit one document: rename it, remove some of its files
- * (at least one existing file must stay) and add new ones. Like the upload
+ * and add new ones; it must keep at least one file in total. Like the upload
  * drawer it closes on Save; progress and the result are shown in a toast.
  */
 export function EditDocumentDrawer({
@@ -65,13 +65,15 @@ export function EditDocumentDrawer({
   const changed =
     trimmedTitle !== document.title || removedCount > 0 || newFiles.length > 0;
   const titleError = trimmedTitle ? "" : "Enter a document title.";
-  const canSave = !titleError && keptCount > 0 && changed && !editInProgress;
+  // Kept existing files + new files: the document must never end up empty.
+  const totalCount = keptCount + newFiles.length;
+  const canSave = !titleError && totalCount > 0 && changed && !editInProgress;
 
   const toggleRemoved = (url: string) =>
     setRemovedUrls((prev) => {
       const next = new Set(prev);
       if (next.has(url)) next.delete(url);
-      else if (keptCount > 1) next.add(url); // never remove the last existing file
+      else if (totalCount > 1) next.add(url); // never remove the document's last file
       return next;
     });
 
@@ -106,7 +108,7 @@ export function EditDocumentDrawer({
         <DrawerHeader>
           <DrawerTitle>Edit Document</DrawerTitle>
           <DrawerDescription>
-            Rename it, remove files or add new ones. At least one existing file must stay.
+            Rename it, remove files or add new ones. It must keep at least one file.
           </DrawerDescription>
         </DrawerHeader>
         <form
@@ -129,7 +131,7 @@ export function EditDocumentDrawer({
             <ul className="flex flex-col gap-1 max-h-48 overflow-y-auto border p-2 rounded" aria-label="Document files">
               {existing.map((file) => {
                 const removed = removedUrls.has(file.url);
-                const isLastKept = !removed && keptCount === 1;
+                const isLastFile = !removed && totalCount === 1;
                 return (
                   <li key={file.url} className="flex items-center justify-between gap-2 text-xs">
                     <span className="truncate">
@@ -142,12 +144,12 @@ export function EditDocumentDrawer({
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7 shrink-0 cursor-pointer"
-                      disabled={isLastKept}
+                      disabled={isLastFile}
                       title={
                         removed
                           ? "Keep this file"
-                          : isLastKept
-                            ? "At least one existing file must stay"
+                          : isLastFile
+                            ? "A document needs at least one file"
                             : "Remove this file"
                       }
                       aria-label={removed ? `Keep ${file.name}` : `Remove ${file.name}`}
@@ -170,7 +172,8 @@ export function EditDocumentDrawer({
                     variant="ghost"
                     size="icon"
                     className="h-7 w-7 shrink-0 cursor-pointer"
-                    title="Don't add this file"
+                    disabled={totalCount === 1}
+                    title={totalCount === 1 ? "A document needs at least one file" : "Don't add this file"}
                     aria-label={`Don't add ${file.name}`}
                     onClick={() => setNewFiles((prev) => prev.filter((_, i) => i !== index))}
                   >
@@ -179,9 +182,14 @@ export function EditDocumentDrawer({
                 </li>
               ))}
             </ul>
-            {keptCount === 1 && existing.length > 0 && (
+            {totalCount === 1 && (
               <p className="text-xs text-muted-foreground mt-1">
-                The last existing file can't be removed. To replace it, add the new file and save, then edit again to remove the old one.
+                A document needs at least one file. To replace this one, add the new file first, then remove it.
+              </p>
+            )}
+            {totalCount === 0 && (
+              <p className="text-xs text-red-500 mt-1" role="alert">
+                A document needs at least one file. Keep a file or add a new one.
               </p>
             )}
           </div>

@@ -317,7 +317,7 @@ export const subscribeActiveEdit = (listener: () => void) => {
 
 export interface DocumentEdit {
   title: string;
-  /** URLs of existing files to remove. At least one existing file must stay. */
+  /** URLs of existing files to remove. Kept + new files must be at least one. */
   removeUrls: string[];
   /** Files to add. */
   newFiles: File[];
@@ -328,6 +328,9 @@ export interface UpdateResult {
   /** Removed files whose Storage objects couldn't be deleted yet (retried later). */
   cleanupPending: boolean;
 }
+
+export const EMPTY_DOCUMENT_MESSAGE =
+  "A document needs at least one file. Add a file before removing the last one.";
 
 export const EDIT_IN_PROGRESS_MESSAGE =
   "Another document is still being updated. Try again when it has finished.";
@@ -373,9 +376,11 @@ const updateDocumentNow = async (
     if (index === -1) throw new Error("This document no longer exists.");
     return { list, index, current: list[index] };
   };
+  // A document must never end up empty. New files either all upload or the
+  // whole edit is abandoned, so they count towards the total up front.
   const keptFiles = (current: StoredDocument) => {
     const kept = (current.files ?? []).filter((f) => !removeUrls.includes(f.url));
-    if (kept.length === 0) throw new Error("Keep at least one of the document's existing files.");
+    if (kept.length + newFiles.length === 0) throw new Error(EMPTY_DOCUMENT_MESSAGE);
     return kept;
   };
 

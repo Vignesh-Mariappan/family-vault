@@ -21,7 +21,7 @@ DocEntry:
   title: "Policy 2026"
   uploadedAt: "ISO-8601 string"
   updatedAt: "ISO-8601 string"      # optional; set when the document is edited
-  files: [ { name, url, type, size, originalSize? } ]   # never empty; names unique (case-insensitive)
+  files: [ { name, url, type, size, originalSize? } ]   # never empty (an edit must leave ≥1 file); names unique (case-insensitive)
   # originalSize is set only when the file was compressed before upload.
   # Edits (src/utils/uploadDocument.ts updateDocument) rewrite documents.<categoryKey>
   # in a transaction; removed files are deleted from Storage after it commits.

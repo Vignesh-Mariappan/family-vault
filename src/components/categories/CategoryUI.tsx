@@ -3,6 +3,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   deleteDocument,
   EDIT_IN_PROGRESS_MESSAGE,
+  EMPTY_DOCUMENT_MESSAGE,
   getActiveEdit,
   updateDocument,
   uploadDocument,
@@ -183,7 +184,7 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabe
       console.error("Update failed:", error);
       const message = error instanceof Error ? error.message : "";
       // Our own validation errors are worth showing; Firebase internals aren't.
-      const known = [EDIT_IN_PROGRESS_MESSAGE, "This document no longer exists.", "Keep at least one of the document's existing files."];
+      const known = [EDIT_IN_PROGRESS_MESSAGE, "This document no longer exists.", EMPTY_DOCUMENT_MESSAGE];
       toast.error("Update failed, nothing was changed. Please try again.", {
         id: toastId,
         duration: 8000,
