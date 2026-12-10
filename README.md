@@ -1,69 +1,32 @@
-# React + TypeScript + Vite
+# FamilyVault
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A family document and password vault: sign in with Google, invite family members, store documents by category (including your own categories), scan paper documents with your phone camera, and keep an encrypted password list.
 
-Currently, two official plugins are available:
+Built with React 19, TypeScript, Vite 7, Tailwind CSS v4, shadcn/ui and Firebase (Auth, Firestore, Cloud Storage).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Getting started
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default tseslint.config([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      ...tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      ...tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      ...tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm ci
+cp .env.example .env.local   # then fill in your Firebase project values
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+Required variables: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_ENCRYPTION_KEY`.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+> **Security:** `VITE_ENCRYPTION_KEY` ends up in the public bundle, so the password vault is not truly encrypted yet. See [PLAN.md](./PLAN.md#2-security-fix-before-trusting-this-with-real-data).
 
-export default tseslint.config([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+## Scripts
+
+| Script | |
+| --- | --- |
+| `npm run dev` | Dev server |
+| `npm run build` | Type-check and production build |
+| `npm run check` | Type-check, lint and run all tests |
+| `npm run test:coverage` | Tests with a coverage summary |
+
+## Docs
+
+* [CLAUDE.md](./CLAUDE.md): architecture, data-layer rules, conventions, testing
+* [PLAN.md](./PLAN.md): what changed, known issues, roadmap
+* [docs/firestore-data-model.txt](./docs/firestore-data-model.txt): Firestore and Storage layout

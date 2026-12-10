@@ -1,5 +1,4 @@
 
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 @import "tw-animate-css";
 
@@ -123,7 +122,7 @@
   
   body {
     @apply bg-background text-foreground;
-    background-image: url('assets/blur_bg.png');
+    background-image: url('assets/blur_bg.webp');
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
@@ -152,7 +151,7 @@
   .bg-blur-image {
     @apply bg-background text-foreground 
            bg-cover bg-center bg-no-repeat bg-fixed;
-    background-image: url('assets/blur_bg.png');
+    background-image: url('assets/blur_bg.webp');
   }
 
   .liquid-glass-ui {

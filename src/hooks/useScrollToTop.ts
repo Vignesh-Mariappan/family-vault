@@ -1,17 +1,12 @@
 import { useEffect } from "react";
 import { useOutletContext } from "react-router-dom";
+import type { LayoutOutletContext } from "@/app/Layout";
 
-interface OutletContextType {
-  mainRef: React.RefObject<HTMLDivElement>;
-}
-
+/** Scrolls the layout's scroll container to the top when the page mounts. */
 const useScrollToTop = () => {
-  const { mainRef } = useOutletContext<OutletContextType>();
-
+  const { mainRef } = useOutletContext<LayoutOutletContext>();
   useEffect(() => {
-    if (mainRef.current) {
-      mainRef.current.scrollTo({ top: 0, behavior: "smooth" });
-    }
+    mainRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   }, [mainRef]);
 };
 
