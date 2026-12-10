@@ -181,9 +181,9 @@ export async function buildScanFiles(
     onProgress?.({ done: i, total: pages.length });
     // Let the progress text paint before the (blocking) pixel work.
     await new Promise((resolve) => setTimeout(resolve, 0));
-    // Images: <document name>-1.jpg, -2.jpg… (the PDF is <document name>.pdf;
-    // these intermediate names are never seen then).
-    const name = `${base}-${i + 1}`;
+    // Images: <document name>.jpg for one page, else <document name>-1.jpg,
+    // -2.jpg… (the PDF is <document name>.pdf; these names are never seen then).
+    const name = pages.length === 1 ? base : `${base}-${i + 1}`;
     try {
       images.push(await processPage(pages[i], removeBackground, name));
     } catch (error) {
