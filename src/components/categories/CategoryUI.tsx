@@ -24,6 +24,8 @@ import { useFamily } from "@/context/FamilyContext";
 import { motion } from "framer-motion";
 import { TypographyH2 } from '../ui/TypographyH2'
 import { useCategoryDocuments } from "@/hooks/useCategoryDocuments";
+import { useAuthState } from "react-firebase-hooks/auth";
+import { auth } from "@/firebase/firebase";
 import { useActiveDocumentEdit } from "@/hooks/useActiveDocumentEdit";
 import { ViewModeToggle } from "../documents/ViewModeToggle";
 import { DocumentGridView, DocumentListView, DocumentTableView } from "../documents/DocumentViews";
@@ -51,6 +53,11 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabe
   const userDisplayName = getUserName(memberid, users);
   const { docs } = useCategoryDocuments(memberid, category);
   const activeEditId = useActiveDocumentEdit();
+  // Only the owner may change their documents: Firestore rules let a user
+  // write their own record only, so for anyone else (Admins included) Edit
+  // and Delete would just fail. Viewing and downloading stay available.
+  const [loggedInUser] = useAuthState(auth);
+  const canModify = !!loggedInUser && !!memberid && loggedInUser.uid === memberid;
 
   const [viewMode, setViewMode] = React.useState<DocumentViewMode>(readDocumentViewMode);
   const handleViewModeChange = (mode: DocumentViewMode) => {
@@ -99,7 +106,7 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabe
   }, [docs, editOpen, editingId]);
 
   const handleDeleteDocument = async (document: StoredDocument) => {
-    if (!memberid) return;
+    if (!memberid || !canModify) return;
     try {
       await deleteDocument(memberid, category, document.id);
       toast.success("Document removed from the vault successfully!");
@@ -110,6 +117,7 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabe
   };
 
   const openEditor = (document: StoredDocument) => {
+    if (!canModify) return;
     if (getActiveEdit()) {
       toast.warning(EDIT_IN_PROGRESS_MESSAGE);
       return;
@@ -153,7 +161,7 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabe
 
   // ✅ Handle submit from EditDocumentDrawer (the drawer has already closed)
   const handleEdit = async (edit: DocumentEdit, compress: boolean) => {
-    if (!memberid || !editingDoc) return;
+    if (!memberid || !editingDoc || !canModify) return;
     const documentId = editingDoc.id;
     const label = edit.title;
 
@@ -199,6 +207,7 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabe
     onEdit: openEditor,
     onDelete: handleDeleteDocument,
     activeEditId,
+    canModify,
   };
 
   return (
@@ -262,13 +271,13 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabe
         />
       </div>
 
-      <EditDocumentDrawer
+      {canModify && <EditDocumentDrawer
         open={editOpen}
         document={editingDoc}
         onClose={() => setEditOpen(false)}
         onSubmit={handleEdit}
         editInProgress={activeEditId !== null}
-      />
+      />}
 
       <motion.div
         className="my-4 flex flex-wrap items-center justify-between gap-3"

@@ -20,6 +20,8 @@ export interface DocumentActionHandlers {
   onDelete: (document: StoredDocument) => void;
   /** Id of the document being saved right now (app-wide), or null. */
   activeEditId: string | null;
+  /** The signed-in user owns these documents: show Edit and Delete. */
+  canModify: boolean;
 }
 
 /** View / Edit / Download / Delete buttons for one document, shared by every view. */
@@ -28,6 +30,7 @@ export function DocumentActions({
   onEdit,
   onDelete,
   activeEditId,
+  canModify,
 }: { document: StoredDocument } & DocumentActionHandlers) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const files = document.files ?? [];
@@ -92,7 +95,7 @@ export function DocumentActions({
         </DialogContent>
       </Dialog>
 
-      <Tooltip>
+      {canModify && <Tooltip>
         <TooltipTrigger asChild>
           {/* A disabled button gets no pointer events; the span keeps the tooltip working. */}
           <span tabIndex={editBlocked ? 0 : -1}>
@@ -117,7 +120,7 @@ export function DocumentActions({
                 : "Edit document"}
           </p>
         </TooltipContent>
-      </Tooltip>
+      </Tooltip>}
 
       <Tooltip>
         <TooltipTrigger asChild>
@@ -134,7 +137,7 @@ export function DocumentActions({
         <TooltipContent><p>Download as zip</p></TooltipContent>
       </Tooltip>
 
-      <Popover open={confirmOpen} onOpenChange={setConfirmOpen}>
+      {canModify && <Popover open={confirmOpen} onOpenChange={setConfirmOpen}>
         <Tooltip>
           <TooltipTrigger asChild>
             <span tabIndex={isSaving ? 0 : -1}>
@@ -169,7 +172,7 @@ export function DocumentActions({
             Yes, delete
           </Button>
         </PopoverContent>
-      </Popover>
+      </Popover>}
     </div>
   );
 }
