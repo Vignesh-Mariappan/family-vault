@@ -34,12 +34,12 @@ FamilyVault is an installable web app. It needs to be served over HTTPS (any Ver
 
 The installed app opens full screen with its own icon. When a new version is deployed it shows a "Reload" toast instead of switching under you. The service worker caches only the app's own code, never your documents or passwords.
 
-> **One-time Firebase setting for sign-in inside the installed iPhone app.** iOS home-screen apps sign in with a redirect instead of a popup. Safari blocks the cross-site storage a redirect needs unless the auth handler is served from your own domain. Do this once:
-> 1. Set `VITE_FIREBASE_AUTH_DOMAIN` to your app's domain (e.g. `familyvault.example.com`), not `*.firebaseapp.com`.
-> 2. Add this rewrite to the top of `vercel.json`'s `rewrites`, with your project id: `{ "source": "/__/auth/:path*", "destination": "https://<project-id>.firebaseapp.com/__/auth/:path*" }`.
-> 3. In Google Cloud Console → Credentials → your OAuth client, add `https://<your-domain>/__/auth/handler` to the authorised redirect URIs.
+> **One-time setting so the installed app can sign in.** A home-screen app can't receive the result of Google's sign-in popup, so it signs in with a redirect through `/__/auth/handler` on your own domain (proxied to Firebase by `api/firebase-auth.ts`; nothing to configure in Vercel). Google must allow that address once:
+> 1. Google Cloud Console → APIs & Services → Credentials → the OAuth client named **"Web client (auto created by Google Service)"**.
+> 2. Under **Authorized redirect URIs** add `https://<your-domain>/__/auth/handler` (e.g. `https://family-vault-nine.vercel.app/__/auth/handler`) and save. It can take a few minutes to apply.
+> 3. Firebase Console → Authentication → Settings → **Authorized domains** must list `<your-domain>` (it already does if sign-in works in the browser).
 >
-> Without it, sign-in still works in browsers and in installed Android apps, but an installed iPhone app may come back from Google signed out. A Home Screen app does not share Safari's login, so signing in in Safari first does not help.
+> Without step 2 the installed app shows Google's `redirect_uri_mismatch` error. Sign-in in normal browser tabs is unaffected either way.
 
 ## Scripts
 

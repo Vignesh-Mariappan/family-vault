@@ -2,6 +2,7 @@ import { getRedirectResult, signInWithPopup, signInWithRedirect, signOut, type U
 import { arrayRemove, arrayUnion, collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from "firebase/firestore";
 import { v4 as uuidv4 } from "uuid";
 import { auth, db, googleProvider } from "@/lib/firebase";
+import { isStandalone } from "@/lib/standalone";
 import { UserRole, type FamilyDoc, type UserDoc } from "@/types";
 
 /** Popup errors that mean "the user changed their mind", not a failure. */
@@ -46,7 +47,9 @@ export const loginWithGoogle = async (): Promise<void> => {
  * Runs at startup, and only when this tab started a redirect.
  */
 export const resumeRedirectSignIn = async (): Promise<void> => {
-  if (sessionStorage.getItem(REDIRECT_FLAG) !== "1") return;
+  // The flag can be lost if the platform opened Google in another context, so
+  // an installed app always asks (null when nothing is pending).
+  if (sessionStorage.getItem(REDIRECT_FLAG) !== "1" && !isStandalone()) return;
   sessionStorage.removeItem(REDIRECT_FLAG);
   const result = await getRedirectResult(auth);
   if (result?.user) await completeSignIn(result.user);
@@ -57,13 +60,12 @@ const REDIRECT_FALLBACK_CODES = new Set(["auth/popup-blocked", "auth/operation-n
 const REDIRECT_FLAG = "fv-auth-redirect";
 
 /**
- * An installed iOS web app opens popups in a separate Safari context that
- * often never reports back, so it signs in by redirect instead.
+ * An installed app (iOS, Android or desktop) opens the popup in a separate
+ * browser context (Safari, a Custom Tab, a detached window), so the result
+ * never reaches the app: sign in by redirect there instead. lib/firebase.ts
+ * points authDomain at this origin in that case, which redirects need.
  */
-const prefersRedirect = () => {
-  const standalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
-  return standalone && /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
-};
+const prefersRedirect = isStandalone;
 
 const startRedirectSignIn = async () => {
   sessionStorage.setItem(REDIRECT_FLAG, "1");

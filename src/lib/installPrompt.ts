@@ -1,3 +1,5 @@
+import { isStandalone } from "./standalone";
+
 /**
  * Home-screen install state, framework-free.
  *
@@ -18,11 +20,6 @@ let deferred: BeforeInstallPromptEvent | null = null;
 let installed = false;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
-
-const isStandalone = () =>
-  typeof window !== "undefined" &&
-  ((typeof window.matchMedia === "function" && window.matchMedia("(display-mode: standalone)").matches) ||
-    (navigator as Navigator & { standalone?: boolean }).standalone === true);
 
 export function captureInstallPrompt() {
   window.addEventListener("beforeinstallprompt", (e) => {
