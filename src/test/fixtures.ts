@@ -1,0 +1,45 @@
+import { authControl, db, fakeUrl, storageControl, type FakeUser } from "./fakeFirebase";
+
+export const ALICE: FakeUser = { uid: "alice", email: "alice@example.com", displayName: "Alice Admin", photoURL: null };
+export const BOB: FakeUser = { uid: "bob", email: "bob@example.com", displayName: "Bob Member", photoURL: null };
+export const CAROL: FakeUser = { uid: "carol", email: "carol@example.com", displayName: "Carol Member", photoURL: null };
+
+export const FAMILY_ID = "fam1";
+
+export const storedFile = (uid: string, category: string, docId: string, name: string, size = 1000) => {
+  const path = `documents/${uid}/${category}/${docId}/${name}`;
+  storageControl.objects.set(path, { size, type: name.endsWith(".pdf") ? "application/pdf" : "image/jpeg" });
+  return { name, url: fakeUrl(path), type: name.endsWith(".pdf") ? "application/pdf" : "image/jpeg", size };
+};
+
+export const storedDoc = (uid: string, category: string, id: string, title: string, fileNames = [`${id}.pdf`]) => ({
+  id,
+  title,
+  uploadedAt: "2026-01-15T10:00:00.000Z",
+  files: fileNames.map((n) => storedFile(uid, category, id, n)),
+});
+
+/** Alice (Admin, signed in), Bob and Carol in one family; Alice has two personal documents. */
+export const seedFamily = ({ signIn = true, invites = ["dave@example.com"] }: { signIn?: boolean; invites?: string[] } = {}) => {
+  db.set(`families/${FAMILY_ID}`, { createdBy: "alice", members: ["alice", "bob", "carol"], invites });
+  db.set("users/alice", {
+    email: ALICE.email,
+    displayName: ALICE.displayName,
+    nickName: "Ally",
+    role: "Admin",
+    familyId: FAMILY_ID,
+    documents: {
+      PERSONAL: [storedDoc("alice", "PERSONAL", "d1", "Passport"), storedDoc("alice", "PERSONAL", "d2", "Aadhaar card")],
+    },
+  });
+  db.set("users/bob", {
+    email: BOB.email,
+    displayName: BOB.displayName,
+    nickName: "",
+    role: "Member",
+    familyId: FAMILY_ID,
+    documents: { HEALTH: [storedDoc("bob", "HEALTH", "b1", "Blood report")] },
+  });
+  db.set("users/carol", { email: CAROL.email, displayName: CAROL.displayName, nickName: "", role: "Member", familyId: FAMILY_ID });
+  if (signIn) authControl.setUser(ALICE);
+};

@@ -1,0 +1,318 @@
+/**
+ * In-memory stand-in for the Firebase SDK subset this app uses
+ * (firebase/app, firebase/auth, firebase/firestore, firebase/storage).
+ *
+ * It is wired in by src/test/setup.ts with vi.mock at the SDK boundary, so it
+ * is independent of how the app organises its own Firebase code. It also
+ * records listener metrics, which the benchmark tests use to compare
+ * implementations.
+ */
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+type Data = Record<string, any>;
+
+// ------------------------------------------------------------- helpers ---
+
+export class FakeTimestamp {
+  constructor(public seconds: number, public nanoseconds: number) {}
+  static fromDate(date: Date) {
+    const ms = date.getTime();
+    return new FakeTimestamp(Math.floor(ms / 1000), (ms % 1000) * 1_000_000);
+  }
+  toDate() {
+    return new Date(this.seconds * 1000 + this.nanoseconds / 1_000_000);
+  }
+  toMillis() {
+    return this.toDate().getTime();
+  }
+}
+
+const SENTINEL = Symbol("fieldValue");
+type Sentinel =
+  | { [SENTINEL]: true; op: "union"; items: unknown[] }
+  | { [SENTINEL]: true; op: "remove"; items: unknown[] }
+  | { [SENTINEL]: true; op: "delete" };
+
+const isSentinel = (v: unknown): v is Sentinel => !!v && typeof v === "object" && SENTINEL in (v as object);
+
+/** Deep clone that keeps timestamps as timestamps and turns Dates into them (like Firestore). */
+const toStored = (value: any): any => {
+  if (value instanceof Date) return FakeTimestamp.fromDate(value);
+  if (value instanceof FakeTimestamp) return new FakeTimestamp(value.seconds, value.nanoseconds);
+  if (Array.isArray(value)) return value.map(toStored);
+  if (value && typeof value === "object") {
+    const out: Data = {};
+    for (const [k, v] of Object.entries(value)) if (v !== undefined) out[k] = toStored(v);
+    return out;
+  }
+  return value;
+};
+
+const stable = (v: unknown) => JSON.stringify(v);
+
+// ----------------------------------------------------------- firestore ---
+
+const documents = new Map<string, Data>();
+type Listener = { next: (snap: any) => void; error?: (e: unknown) => void };
+const docListeners = new Map<string, Set<Listener>>();
+
+export const metrics = {
+  /** onSnapshot calls ever made. */
+  subscriptions: 0,
+  /** Snapshots delivered to listeners. */
+  deliveries: 0,
+  /** Currently attached listeners. */
+  get active() {
+    let n = 0;
+    for (const set of docListeners.values()) n += set.size;
+    return n;
+  },
+  /** Attached listeners per document path. */
+  activeByPath() {
+    return Object.fromEntries([...docListeners].filter(([, s]) => s.size).map(([p, s]) => [p, s.size]));
+  },
+  reset() {
+    this.subscriptions = 0;
+    this.deliveries = 0;
+  },
+};
+
+type DocRef = { type: "document"; path: string; id: string };
+type CollRef = { type: "collection"; path: string };
+type QueryRef = { type: "query"; collection: string; filters: { field: string; op: string; value: unknown }[] };
+
+const snapshotOf = (ref: DocRef) => {
+  const data = documents.get(ref.path);
+  return {
+    id: ref.id,
+    ref,
+    exists: () => data !== undefined,
+    data: () => (data === undefined ? undefined : toStored(data)),
+    metadata: { hasPendingWrites: false, fromCache: false },
+  };
+};
+
+const notify = (path: string) => {
+  const set = docListeners.get(path);
+  if (!set) return;
+  const id = path.split("/").pop()!;
+  for (const listener of [...set]) {
+    queueMicrotask(() => {
+      if (!docListeners.get(path)?.has(listener)) return;
+      metrics.deliveries++;
+      listener.next(snapshotOf({ type: "document", path, id }));
+    });
+  }
+};
+
+const setPath = (target: Data, dotted: string, value: unknown) => {
+  const keys = dotted.split(".");
+  let node = target;
+  for (const key of keys.slice(0, -1)) {
+    if (!node[key] || typeof node[key] !== "object") node[key] = {};
+    node = node[key];
+  }
+  const last = keys[keys.length - 1];
+  if (isSentinel(value)) {
+    if (value.op === "delete") delete node[last];
+    else if (value.op === "union") {
+      const arr: unknown[] = Array.isArray(node[last]) ? node[last] : [];
+      for (const item of value.items) if (!arr.some((a) => stable(a) === stable(toStored(item)))) arr.push(toStored(item));
+      node[last] = arr;
+    } else {
+      const arr: unknown[] = Array.isArray(node[last]) ? node[last] : [];
+      node[last] = arr.filter((a) => !value.items.some((i) => stable(toStored(i)) === stable(a)));
+    }
+  } else {
+    node[last] = toStored(value);
+  }
+};
+
+const applyUpdate = (path: string, fields: Data) => {
+  const current = documents.get(path);
+  if (!current) throw Object.assign(new Error(`No document to update: ${path}`), { code: "not-found" });
+  const next = toStored(current);
+  for (const [k, v] of Object.entries(fields)) setPath(next, k, v);
+  documents.set(path, next);
+  notify(path);
+};
+
+const applySet = (path: string, data: Data) => {
+  const next: Data = {};
+  for (const [k, v] of Object.entries(data)) setPath(next, k, v);
+  documents.set(path, next);
+  notify(path);
+};
+
+export const firestore = {
+  getFirestore: () => ({ type: "firestore" }),
+  doc: (_db: unknown, collection: string, id: string): DocRef => ({ type: "document", path: `${collection}/${id}`, id }),
+  collection: (_db: unknown, path: string): CollRef => ({ type: "collection", path }),
+  where: (field: string, op: string, value: unknown) => ({ field, op, value }),
+  query: (coll: CollRef, ...filters: QueryRef["filters"]): QueryRef => ({ type: "query", collection: coll.path, filters }),
+  arrayUnion: (...items: unknown[]): Sentinel => ({ [SENTINEL]: true, op: "union", items }),
+  arrayRemove: (...items: unknown[]): Sentinel => ({ [SENTINEL]: true, op: "remove", items }),
+  deleteField: (): Sentinel => ({ [SENTINEL]: true, op: "delete" }),
+  Timestamp: FakeTimestamp,
+  DocumentReference: class {},
+  getDoc: async (ref: DocRef) => snapshotOf(ref),
+  getDocs: async (q: QueryRef) => {
+    const docs = [...documents.entries()]
+      .filter(([path]) => path.startsWith(`${q.collection}/`) && path.split("/").length === 2)
+      .filter(([, data]) =>
+        q.filters.every((f) => f.op === "array-contains" && Array.isArray(data[f.field]) && data[f.field].includes(f.value))
+      )
+      .map(([path]) => snapshotOf({ type: "document", path, id: path.split("/")[1] }));
+    return { empty: docs.length === 0, docs, size: docs.length };
+  },
+  setDoc: async (ref: DocRef, data: Data) => applySet(ref.path, data),
+  updateDoc: async (ref: DocRef, fields: Data) => applyUpdate(ref.path, fields),
+  onSnapshot: (ref: DocRef, next: Listener["next"] | { next: Listener["next"] }, error?: Listener["error"]) => {
+    const listener: Listener = typeof next === "function" ? { next, error } : { next: next.next, error };
+    metrics.subscriptions++;
+    if (!docListeners.has(ref.path)) docListeners.set(ref.path, new Set());
+    docListeners.get(ref.path)!.add(listener);
+    queueMicrotask(() => {
+      if (!docListeners.get(ref.path)?.has(listener)) return;
+      if (firestoreControl.denied.has(ref.path)) {
+        listener.error?.(Object.assign(new Error("Missing or insufficient permissions."), { code: "permission-denied" }));
+        return;
+      }
+      metrics.deliveries++;
+      listener.next(snapshotOf(ref));
+    });
+    return () => void docListeners.get(ref.path)?.delete(listener);
+  },
+  runTransaction: async <T>(_db: unknown, fn: (tx: any) => Promise<T>): Promise<T> => {
+    const writes: (() => void)[] = [];
+    const tx = {
+      get: async (ref: DocRef) => snapshotOf(ref),
+      update: (ref: DocRef, fields: Data) => void writes.push(() => applyUpdate(ref.path, fields)),
+      set: (ref: DocRef, data: Data) => void writes.push(() => applySet(ref.path, data)),
+    };
+    const result = await fn(tx);
+    writes.forEach((w) => w());
+    return result;
+  },
+};
+
+export const firestoreControl = {
+  /** Paths whose listeners fail with permission-denied. */
+  denied: new Set<string>(),
+};
+
+/** Seed or read documents directly, bypassing the app. */
+export const db = {
+  set(path: string, data: Data) {
+    applySet(path, data);
+  },
+  update(path: string, fields: Data) {
+    applyUpdate(path, fields);
+  },
+  get(path: string): Data | undefined {
+    const data = documents.get(path);
+    return data && toStored(data);
+  },
+};
+
+// ------------------------------------------------------------- storage ---
+
+const URL_PREFIX = "https://fake.storage/";
+const objects = new Map<string, { size: number; type: string }>();
+
+export const storageControl = {
+  /** Return true to make the upload of this path fail. */
+  failUpload: (_path: string) => false,
+  /** Return true to make deleting this path fail (as if offline). */
+  failDelete: (_path: string) => false,
+  objects,
+};
+
+type StorageRef = { fullPath: string };
+
+export const storage = {
+  getStorage: () => ({ type: "storage" }),
+  ref: (_storage: unknown, pathOrUrl: string): StorageRef => ({
+    fullPath: pathOrUrl.startsWith(URL_PREFIX) ? decodeURIComponent(pathOrUrl.slice(URL_PREFIX.length)) : pathOrUrl,
+  }),
+  uploadBytesResumable: (ref: StorageRef, file: Blob) => ({
+    on: (_event: string, progress: (s: any) => void, error: (e: unknown) => void, complete: () => void) => {
+      setTimeout(() => {
+        progress({ bytesTransferred: Math.floor(file.size / 2), totalBytes: file.size });
+        if (storageControl.failUpload(ref.fullPath)) {
+          error(Object.assign(new Error("upload failed"), { code: "storage/unknown" }));
+          return;
+        }
+        objects.set(ref.fullPath, { size: file.size, type: file.type });
+        progress({ bytesTransferred: file.size, totalBytes: file.size });
+        complete();
+      }, 0);
+    },
+  }),
+  getDownloadURL: async (ref: StorageRef) => `${URL_PREFIX}${encodeURIComponent(ref.fullPath)}`,
+  deleteObject: async (ref: StorageRef) => {
+    if (storageControl.failDelete(ref.fullPath)) throw Object.assign(new Error("offline"), { code: "storage/retry-limit-exceeded" });
+    if (!objects.has(ref.fullPath)) throw Object.assign(new Error("not found"), { code: "storage/object-not-found" });
+    objects.delete(ref.fullPath);
+  },
+};
+
+export const fakeUrl = (path: string) => `${URL_PREFIX}${encodeURIComponent(path)}`;
+
+// ---------------------------------------------------------------- auth ---
+
+export type FakeUser = { uid: string; email: string | null; displayName: string | null; photoURL: string | null };
+
+const authListeners = new Set<(user: FakeUser | null) => void>();
+export const authState: { currentUser: FakeUser | null; popupUser: FakeUser | null; popupError: unknown } = {
+  currentUser: null,
+  popupUser: null,
+  popupError: null,
+};
+
+const setUser = (user: FakeUser | null) => {
+  authState.currentUser = user;
+  for (const l of [...authListeners]) queueMicrotask(() => authListeners.has(l) && l(user));
+};
+
+const authInstance = {
+  get currentUser() {
+    return authState.currentUser;
+  },
+};
+
+export const auth = {
+  getAuth: () => authInstance,
+  GoogleAuthProvider: class {},
+  onAuthStateChanged: (_auth: unknown, cb: (u: FakeUser | null) => void) => {
+    authListeners.add(cb);
+    queueMicrotask(() => authListeners.has(cb) && cb(authState.currentUser));
+    return () => void authListeners.delete(cb);
+  },
+  signInWithPopup: async () => {
+    if (authState.popupError) throw authState.popupError;
+    const user = authState.popupUser!;
+    setUser(user);
+    return { user };
+  },
+  signOut: async () => setUser(null),
+};
+
+export const authControl = { setUser };
+
+// --------------------------------------------------------------- reset ---
+
+export const resetFakeFirebase = () => {
+  documents.clear();
+  docListeners.clear();
+  objects.clear();
+  metrics.reset();
+  firestoreControl.denied.clear();
+  storageControl.failUpload = () => false;
+  storageControl.failDelete = () => false;
+  authListeners.clear();
+  authState.currentUser = null;
+  authState.popupUser = null;
+  authState.popupError = null;
+};

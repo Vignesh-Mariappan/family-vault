@@ -1,0 +1,65 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup } from "@testing-library/react";
+import { afterEach, beforeEach, vi } from "vitest";
+import { resetFakeFirebase } from "./fakeFirebase";
+
+vi.mock("firebase/app", () => ({ initializeApp: () => ({ name: "fake-app" }) }));
+vi.mock("firebase/auth", async () => (await import("./fakeFirebase")).auth);
+vi.mock("firebase/firestore", async () => (await import("./fakeFirebase")).firestore);
+vi.mock("firebase/storage", async () => (await import("./fakeFirebase")).storage);
+
+// ---- browser APIs jsdom lacks --------------------------------------------
+const mediaState = { mobile: false };
+export const setMobileDevice = (mobile: boolean) => {
+  mediaState.mobile = mobile;
+};
+
+Object.defineProperty(window, "matchMedia", {
+  writable: true,
+  value: (query: string) => {
+    const touch = query.includes("pointer: coarse");
+    const narrow = /max-width:\s*(\d+)px/.exec(query);
+    const matches = touch ? mediaState.mobile : narrow ? window.innerWidth <= Number(narrow[1]) : false;
+    return {
+      matches,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    };
+  },
+});
+
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
+Element.prototype.scrollTo ??= () => {};
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.setPointerCapture ??= () => {};
+Element.prototype.releasePointerCapture ??= () => {};
+Element.prototype.scrollIntoView ??= () => {};
+URL.createObjectURL ??= () => "blob:fake";
+URL.revokeObjectURL ??= () => {};
+
+// jsdom never fires animationend; Radix/vaul would keep closed drawers mounted
+// (and the rest of the page aria-hidden) forever.
+const noAnimations = document.createElement("style");
+noAnimations.textContent = "*, *::before, *::after { animation: none !important; animation-name: none !important; }";
+document.head.appendChild(noAnimations);
+
+beforeEach(() => {
+  resetFakeFirebase();
+  localStorage.clear();
+  setMobileDevice(false);
+  window.innerWidth = 1024;
+});
+
+afterEach(() => {
+  cleanup();
+});
