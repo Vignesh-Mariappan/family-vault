@@ -181,11 +181,11 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title, emptyStateLabe
     }
   };
   // ✅ Handle submit from UploadDrawer
-  const handleUpload = async (title: string, files: File[]) => {
+  const handleUpload = async (title: string, files: File[], compress: boolean) => {
     if (!memberid) return;
 
     try {
-      await uploadDocument(memberid, category, title, files);
+      await uploadDocument(memberid, category, title, files, compress);
       setDrawerOpen(false);
       toast.success("Your document is safe in the vault! 🚀");
     } catch (error) {
