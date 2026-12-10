@@ -387,14 +387,14 @@ const CategoryUI: React.FC<CategoryUIProps> = ({ category, title }) => {
                             </Tooltip>
                           )}
 
-                        {/* Share Icon (Placeholder) */}
+                        {/* Download as zip */}
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
                               variant="outline"
                               className="cursor-pointer"
                               size="icon"
-                              aria-label="View Documents"
+                              aria-label="Download as zip"
                               onClick={() => handleDownloadAll(doc)}
                             >
                               <CloudDownload className="h-4 w-4" />
