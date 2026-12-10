@@ -65,8 +65,6 @@ const DEFAULT_CATEGORY_COUNT = DEFAULT_CATEGORIES.length;
 
 /** Cards fade up one after another, STAGGER_STEP apart. */
 const STAGGER_STEP = 0.2;
-/** Cap so a long list of custom categories doesn't take ages to appear (2s max). */
-const MAX_STAGGER_POSITION = 10;
 
 const DefaultCategories = () => {
   const { memberid } = useParams<{ memberid: string }>();
@@ -83,7 +81,7 @@ const DefaultCategories = () => {
   const staggerDelay = (position: number) =>
     Math.max(
       0,
-      Math.min(position, MAX_STAGGER_POSITION) * STAGGER_STEP -
+      position * STAGGER_STEP -
         (performance.now() - pageLoadedAt.current) / 1000
     );
   const customCategories: CustomCategory[] = userData?.customCategories ?? [];

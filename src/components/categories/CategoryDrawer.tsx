@@ -11,8 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Send, X } from "lucide-react";
 import { toast } from "sonner";
-import { CATEGORY_ICON_NAMES } from "@/utils/categoryIcons";
-import { CategoryIcon } from "./CategoryIcon";
+import { IconPicker } from "./IconPicker";
 import {
   addCustomCategory,
   CATEGORY_TITLE_MAX_LENGTH,
@@ -82,7 +81,16 @@ export function CategoryDrawer({
 
   return (
     <Drawer open={open} onOpenChange={(isOpen) => { if (!isOpen) handleClose(); }}>
-      <DrawerContent className="max-w-3xl mx-auto bg-blur-image">
+      <DrawerContent
+        className="max-w-3xl mx-auto bg-blur-image"
+        // Escape in a non-empty icon search clears the search (IconPicker) instead
+        // of closing the drawer. The dialog listens in the capture phase, so the
+        // search box can't stop it on its own.
+        onEscapeKeyDown={(e) => {
+          const el = document.activeElement;
+          if (el instanceof HTMLInputElement && el.type === "search" && el.value) e.preventDefault();
+        }}
+      >
         <DrawerHeader>
           <DrawerTitle>{isEdit ? "Edit Category" : "Add Category"}</DrawerTitle>
           <DrawerDescription>
@@ -110,32 +118,7 @@ export function CategoryDrawer({
           </div>
 
           <div>
-            <p className="text-sm mb-2">Choose an icon</p>
-            {/* Fixed 40px tiles that wrap: the same compact look on phones and desktops. */}
-            <div
-              role="radiogroup"
-              aria-label="Category icon"
-              className="grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] justify-items-center gap-2 max-h-[9.5rem] overflow-y-auto p-1"
-            >
-              {CATEGORY_ICON_NAMES.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  role="radio"
-                  aria-checked={icon === name}
-                  aria-label={name}
-                  title={name}
-                  onClick={() => setIcon(name)}
-                  className={`flex items-center justify-center h-10 w-10 rounded-md border cursor-pointer transition ${
-                    icon === name
-                      ? "bg-indigo-600 border-indigo-600 text-white"
-                      : "border-input hover:bg-accent"
-                  }`}
-                >
-                  <CategoryIcon name={name} className="h-5 w-5" />
-                </button>
-              ))}
-            </div>
+            <IconPicker value={icon} onChange={setIcon} />
             {touched && !icon && <p className="text-xs text-red-500 mt-1">Choose an icon.</p>}
           </div>
           {/* Lets Enter in the name field submit the form */}
