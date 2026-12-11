@@ -31,7 +31,8 @@ describe("Household: the family's shared vault", () => {
     expect(within(card).getByText("Shared by everyone in the family")).toBeInTheDocument();
     await waitFor(() => expect(within(card).getByText("1")).toBeInTheDocument());
     expect(within(card).getByRole("link", { name: "Household documents" })).toHaveAttribute("href", "/categories/household/");
-    expect(within(card).getByRole("link", { name: "Household passwords" })).toHaveAttribute("href", "/password-vault/household");
+    // Shared passwords are retired: no passwords link without an old list to copy from (app.sharedPasswords.test.tsx).
+    expect(within(card).queryByRole("link", { name: "Copy shared passwords" })).not.toBeInTheDocument();
   });
 
   it("opens with no record yet: an empty vault anyone can add to", async () => {
@@ -81,25 +82,6 @@ describe("Household: the family's shared vault", () => {
     await waitFor(() => expect(db.get("households/fam1")!.customCategories).toHaveLength(1));
     expect(db.get("users/bob")!.customCategories).toBeUndefined();
     expect(await screen.findByRole("button", { name: "Edit Utilities" })).toBeInTheDocument();
-  });
-
-  it("Household passwords: anyone adds and deletes them", async () => {
-    signInAs(BOB);
-    const user = userEvent.setup();
-    renderApp("/password-vault/household");
-    expect(await screen.findByRole("heading", { name: "Household passwords" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /save password/i }));
-    await user.type(await screen.findByPlaceholderText("Enter the website address..."), "wifi.home");
-    await user.type(screen.getByPlaceholderText("Enter the username / email / phone number..."), "HomeNet");
-    await user.type(screen.getByPlaceholderText("Enter the password..."), "letmein");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(db.get("households/fam1")!.passwords).toHaveLength(1));
-    expect(db.get("households/fam1")!.passwords[0].password).not.toContain("letmein");
-    expect(db.get("users/bob")!.passwords).toBeUndefined();
-
-    const card = (await screen.findByText("Last Updated")).closest("[data-slot=card]") as HTMLElement;
-    await user.click(within(card).getByRole("button", { name: "Delete password" }));
-    await waitFor(() => expect(db.get("households/fam1")!.passwords).toEqual([]));
   });
 
   it("another member's passwords, opened by link, are private: not even their legacy list is shown", async () => {

@@ -4,7 +4,7 @@ import { shallowEqual } from "@/lib/structuralSharing";
 import { DamagedEntryError } from "@/lib/vaultCrypto";
 import { decryptCached, getVaultKey, getVaultKeyState, subscribeVaultKey } from "@/stores/vaultKeyStore";
 import type { DocState } from "@/stores/docStore";
-import type { UserDoc, VaultDoc, VaultEntry } from "@/types";
+import type { PasswordType, UserDoc, VaultDoc, VaultEntry } from "@/types";
 import { useDocSelector, userPath } from "./useFirestoreDoc";
 
 export interface PasswordVaultState {
@@ -91,3 +91,10 @@ export function useDecryptedEntries(uid: string, key: CryptoKey | null, entries:
 
 /** Store actions for the vault screens (features don't import stores directly). */
 export { lockVault, unlockVault, IDLE_LOCK_MS, HIDDEN_LOCK_MS } from "@/stores/vaultKeyStore";
+
+const NO_SHARED: readonly PasswordType[] = Object.freeze([]);
+const selectShared = (s: DocState<UserDoc>) => s.data?.passwords ?? NO_SHARED;
+
+/** The Household's retired shared logins (households/{id}.passwords), or [] once an Admin removed them. */
+export const useHouseholdPasswords = (familyId: string | null | undefined) =>
+  useDocSelector(familyId ? `households/${familyId}` : null, selectShared);

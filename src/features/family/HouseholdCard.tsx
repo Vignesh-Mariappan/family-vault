@@ -5,13 +5,15 @@ import { useFamilyId } from "@/hooks/useFamily";
 import { useVaultStats } from "@/hooks/useVaultStats";
 import { pluralize } from "@/lib/format";
 import { HOUSEHOLD_ROUTE_ID, householdOwner } from "@/lib/vault";
+import { useAuthUser } from "@/hooks/useAuth";
 
 /** The Household's hue: warm, and outside MEMBER_HUES so it never matches a member's card. */
 export const HOUSEHOLD_HUE = 292;
 
-/** The family's shared vault: documents and logins anyone in the family can add to and change. */
+/** The family's shared vault: documents anyone in the family can add to and change. */
 function HouseholdCard() {
   const { familyId } = useFamilyId();
+  const uid = useAuthUser()?.uid;
   const stats = useVaultStats(familyId ? householdOwner(familyId) : null);
 
   return (
@@ -46,15 +48,18 @@ function HouseholdCard() {
             <ArrowUpRight className="h-4 w-4" aria-hidden />
           </span>
         </Link>
-        <Link
-          to={`/password-vault/${HOUSEHOLD_ROUTE_ID}`}
-          aria-label="Household passwords"
-          title={`Household passwords · ${pluralize(stats.passwords, "entry", "entries")}`}
-          className="flex h-11 items-center gap-2 rounded-full border border-foreground/15 bg-background/40 px-4 text-sm font-semibold backdrop-blur transition-colors hover:bg-background/70 outline-none focus-visible:ring-4 focus-visible:ring-signal/30"
-        >
-          <KeyRound className="h-4 w-4" aria-hidden />
-          <span className="figure">{stats.passwords}</span>
-        </Link>
+        {/* Shared passwords are retired: shown only while the old list remains, to copy from. */}
+        {stats.passwords > 0 && uid && (
+          <Link
+            to={`/password-vault/${uid}`}
+            aria-label="Copy shared passwords"
+            title={`${pluralize(stats.passwords, "shared login")} to copy into your vault`}
+            className="flex h-11 items-center gap-2 rounded-full border border-ember/40 bg-background/40 px-4 text-sm font-semibold backdrop-blur transition-colors hover:bg-background/70 outline-none focus-visible:ring-4 focus-visible:ring-signal/30"
+          >
+            <KeyRound className="h-4 w-4 text-ember" aria-hidden />
+            <span className="figure">{stats.passwords}</span>
+          </Link>
+        )}
       </div>
     </article>
   );

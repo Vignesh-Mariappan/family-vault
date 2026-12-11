@@ -14,7 +14,7 @@ npm run dev
 
 Required variables: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_ENCRYPTION_KEY`.
 
-> **Security:** each member's passwords are encrypted in the browser with a key only their vault passphrase (or recovery key) opens; see *Password vault* below. `VITE_ENCRYPTION_KEY` is now only for moving old passwords in and for the Household's shared passwords, which are **not** end-to-end encrypted yet: it ends up in the public bundle. See [PLAN.md](./PLAN.md#2-security-fix-before-trusting-this-with-real-data).
+> **Security:** each member's passwords are encrypted in the browser with a key only their vault passphrase (or recovery key) opens; see *Password vault* below. `VITE_ENCRYPTION_KEY` is now only used to read old passwords once, while moving them into vaults; it ends up in the public bundle, so nothing new is encrypted with it. See [PLAN.md](./PLAN.md#2-security-fix-before-trusting-this-with-real-data).
 
 ### Try it without Firebase
 
@@ -62,11 +62,11 @@ Each member's passwords live in `vaults/{uid}`, which only they can read (`fires
 * It **locks** on *Lock now*, after 15 minutes without input, after 5 minutes in the background, on sign-out, and on reload (the key is only ever in memory).
 * **Upgrading:** passwords saved by older versions (in `users/{uid}`, under the old public key) move into the vault the first time you unlock it, and are deleted from the old place in the same step. You then see a one-time notice: the old key was public, so change the passwords that matter.
 
-The Household's shared passwords are still on the old scheme (see the note above). Keep banking and email logins in your own vault.
+**The Household no longer keeps passwords.** Its old shared list was on the public key, and a shared list would need a key the whole family shares, which a personal passphrase can't give. While the old list exists, your unlocked vault shows it: **Copy** the logins you use (or *Copy all*). An Admin then chooses **Remove from Household**: whatever isn't in their vault yet moves in, and the list is deleted for everyone. Nobody can add to it any more.
 
 ## Household
 
-Besides each member's own vault, every family has a **Household**: documents, categories and passwords that belong to the family rather than to one person (the house deed, utility bills, the Wi-Fi password). It's the first card under *Your family* on Home. **Anyone in the family can add, change and delete** anything in it. A member's own vault stays theirs: the rest of the family can see their documents, but not change them, and can't see their passwords at all.
+Besides each member's own vault, every family has a **Household**: documents and categories that belong to the family rather than to one person (the house deed, utility bills). It's the first card under *Your family* on Home. **Anyone in the family can add, change and delete** anything in it. A member's own vault stays theirs: the rest of the family can see their documents, but not change them, and can't see their passwords at all.
 
 You can add to it from the Household page, or straight from the scanner (**Save to: Household**). A document already in your own vault can be **moved** there: open it and choose *Move to Household*, then pick the Household category. Its files are copied inside Cloud Storage by `api/household.ts` (Admin SDK, the same `FIREBASE_SERVICE_ACCOUNT` as membership changes) and removed from your vault once the copy is saved; if anything fails, nothing changes. Moving is one-way: there is no "move back" yet.
 

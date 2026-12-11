@@ -3,15 +3,14 @@
  * Vite inlines into the public bundle. Anyone with the site can decrypt this,
  * so it is not protection.
  *
- * Still used for:
- *  - moving a member's old users/{uid}.passwords into their vault on first
- *    unlock (services/passwords.service.ts migrateLegacyPasswords);
- *  - the Household's shared passwords, which have no per-user key yet
- *    (PLAN.md, section 2).
- * Only ever loaded with a dynamic import(), when one of those is on screen.
+ * Only decrypts, to move old data into members' vaults
+ * (services/passwords.service.ts): a member's own users/{uid}.passwords on
+ * first unlock, and the retired Household list (copy / retire). Nothing new
+ * is encrypted with it. Only ever loaded with a dynamic import(), when there
+ * is something to move. (encryptPassword is kept for tests and demo data.)
  *
  * TODO(legacy-vault): delete this module, crypto-js and VITE_ENCRYPTION_KEY
- * once the migration window closes and the Household has real encryption;
+ * once the migration window closes (and a server script has deleted what's left);
  * then un-skip the bundle test in src/__tests__/vault.bundle.test.ts.
  */
 import AES from "crypto-js/aes";

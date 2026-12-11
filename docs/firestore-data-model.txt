@@ -75,7 +75,9 @@ households/
   family123/                        # same id as the family: its shared vault (src/lib/vault.ts)
     customCategories: [ ... ]       # same shapes as on users/{uid}
     documents: { categoryKey: [ DocEntry ] }
-    passwords: [ ... ]              # LEGACY encryption (public key): no shared key exists yet
+    passwords: [ ... ]              # RETIRED (public legacy key): can't be added to or changed; members copy
+                                    # entries into their own vaults; an Admin moves the rest into theirs and
+                                    # deletes it (firestore.rules, services/passwords.service.ts)
   # Any member of the family reads and writes it (content fields only, firestore.rules).
   # Created by the first write (services/vault.ts ensureVault). Stays with the family:
   # a member who is removed or leaves loses it; its file links are renewed then.

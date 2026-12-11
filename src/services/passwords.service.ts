@@ -6,13 +6,11 @@
  * memory (lib/vaultCrypto.ts, stores/vaultKeyStore.ts). Every write here is a
  * transaction on that one document.
  *
- * The Household's shared passwords are still on households/{id}.passwords,
- * under the legacy public key (bottom of this file).
+ * The Household's old shared list is being retired (bottom of this file).
  */
 import { deleteDoc, deleteField, doc, runTransaction, updateDoc, type Transaction } from "firebase/firestore";
 import { v4 as uuidv4 } from "uuid";
 import { db } from "@/lib/firebase";
-import { householdFamilyId, type VaultOwner } from "@/lib/vault";
 import { toDate } from "@/lib/format";
 import {
   VAULT_VERSION,
@@ -26,7 +24,6 @@ import {
   type EntryFields,
 } from "@/lib/vaultCrypto";
 import type { PasswordType, TimestampLike, UserDoc, VaultDoc, VaultEntry, VaultKeys } from "@/types";
-import { ensureVault, vaultRef } from "./vault";
 
 export type PasswordInput = EntryFields;
 
@@ -167,6 +164,37 @@ const toIso = (value: TimestampLike | string | undefined, fallback: string) => {
 };
 
 /**
+ * Encrypts legacy (public-key) entries for `uid`'s vault, skipping ids it
+ * already has. A missing or repeated id gets a new one (the id is part of the
+ * entry's AAD). Throws LegacyMigrationError, before anything is written, if
+ * one doesn't decrypt.
+ */
+async function sealLegacy(legacy: PasswordType[], entries: VaultEntry[], uid: string, key: CryptoKey): Promise<VaultEntry[]> {
+  if (!legacy.length) return [];
+  const inVault = new Set(entries.map((e) => e.id));
+  const used = new Set(inVault);
+  // Only loaded when there is something to decrypt.
+  const { decryptPassword } = await import("@/lib/legacyCrypto");
+  const now = new Date().toISOString();
+  const sealed: VaultEntry[] = [];
+  for (const old of legacy) {
+    if (old.id && inVault.has(old.id)) continue; // already there
+    const id = old.id && !used.has(old.id) ? old.id : uuidv4();
+    used.add(id);
+    const password = old.password ? decryptPassword(old.password) : "";
+    if (old.password && !password) throw new LegacyMigrationError(id);
+    const fields = { website: old.website ?? "", username: old.username ?? "", password, notes: old.notes ?? "" };
+    const createdAt = toIso(old.createdAt, now);
+    sealed.push({ id, ...(await encryptEntry(key, uid, id, fields)), createdAt, updatedAt: toIso(old.updatedAt, createdAt) });
+  }
+  return sealed;
+}
+
+/** Appends `sealed` to the vault; they came from the public key, so the vault shows the one-time notice. */
+const appendSealed = (tx: Transaction, uid: string, entries: VaultEntry[], sealed: VaultEntry[]) =>
+  tx.update(passwordVaultRef(uid), { entries: [...entries, ...sealed], ...(sealed.length ? { legacyNotice: true } : {}) });
+
+/**
  * Moves users/{uid}.passwords (legacy, public key) into the unlocked vault.
  * One transaction writes the encrypted entries and deletes the old field, so
  * an interruption leaves either both or neither; running it again is a no-op
@@ -181,68 +209,53 @@ export async function migrateLegacyPasswords(uid: string, key: CryptoKey): Promi
     if (!Array.isArray(legacy)) return 0;
     const vault = await readVault(tx, uid);
     const entries = vault.entries ?? [];
-    const inVault = new Set(entries.map((e) => e.id));
-    const used = new Set(inVault);
-    // Only loaded when there is something to decrypt.
-    const { decryptPassword } = legacy.length ? await import("@/lib/legacyCrypto") : { decryptPassword: () => "" };
-    const now = new Date().toISOString();
-    const moved: VaultEntry[] = [];
-    for (const old of legacy) {
-      if (old.id && inVault.has(old.id)) continue; // already moved
-      // A missing or repeated id gets a new one: the id is part of the entry's AAD.
-      const id = old.id && !used.has(old.id) ? old.id : uuidv4();
-      used.add(id);
-      const password = old.password ? decryptPassword(old.password) : "";
-      if (old.password && !password) throw new LegacyMigrationError(id);
-      const fields = { website: old.website ?? "", username: old.username ?? "", password, notes: old.notes ?? "" };
-      const createdAt = toIso(old.createdAt, now);
-      moved.push({ id, ...(await encryptEntry(key, uid, id, fields)), createdAt, updatedAt: toIso(old.updatedAt, createdAt) });
-    }
-    tx.update(passwordVaultRef(uid), { entries: [...entries, ...moved], ...(moved.length ? { legacyNotice: true } : {}) });
+    const moved = await sealLegacy(legacy, entries, uid, key);
+    appendSealed(tx, uid, entries, moved);
     tx.update(userRef(uid), { passwords: deleteField() });
     return moved.length;
   });
 }
 
-// ---------------------------------------------------- Household (legacy) ---
+// ------------------------------------------ retiring Household passwords ---
+//
+// The Household's shared list (households/{id}.passwords) was on the public
+// legacy key and has no private replacement: a per-person passphrase can't
+// give the family a shared key. So it's retired. Nobody can add to it any
+// more (firestore.rules); each member copies what they use into their own
+// vault, then an Admin moves the rest into theirs and deletes the list.
 
-const assertHousehold = (owner: VaultOwner) => {
-  if (!householdFamilyId(owner)) throw new Error("Only the Household keeps shared passwords; a member's go in their vault.");
-};
+const householdRef = (familyId: string) => doc(db, "households", familyId);
 
 /**
- * Adds a login to the Household's shared list. Still encrypted with the
- * legacy public key: the Household has no shared key yet (PLAN.md, section 2).
+ * Copies Household logins (all, or just `ids`) into `uid`'s unlocked vault,
+ * keeping their ids, so copying twice does nothing. The Household is left as
+ * it is. Returns how many were copied.
  */
-export const addHouseholdPassword = async (owner: VaultOwner, input: PasswordInput): Promise<void> => {
-  assertHousehold(owner);
-  const { encryptPassword } = await import("@/lib/legacyCrypto");
-  const now = new Date();
-  const entry: PasswordType = {
-    id: uuidv4(),
-    website: input.website,
-    username: input.username,
-    password: encryptPassword(input.password),
-    notes: input.notes,
-    createdAt: now,
-    updatedAt: now,
-  };
-  await ensureVault(owner);
-  await runTransaction(db, async (tx) => {
-    const ref = vaultRef(owner);
-    const passwords: PasswordType[] = (await tx.get(ref)).data()?.passwords ?? [];
-    tx.update(ref, { passwords: [...passwords, entry] });
+export const copyHouseholdPasswords = (uid: string, key: CryptoKey, familyId: string, ids?: readonly string[]) =>
+  runTransaction(db, async (tx) => {
+    const household = (await tx.get(householdRef(familyId))).data() as UserDoc | undefined;
+    const vault = await readVault(tx, uid);
+    const wanted = (household?.passwords ?? []).filter((p) => !ids || ids.includes(p.id));
+    const entries = vault.entries ?? [];
+    const copied = await sealLegacy(wanted, entries, uid, key);
+    if (copied.length) appendSealed(tx, uid, entries, copied);
+    return copied.length;
   });
-};
 
-/** Removes one Household entry; a transaction so a concurrent add isn't lost. */
-export const deleteHouseholdPassword = (owner: VaultOwner, passwordId: string) => {
-  assertHousehold(owner);
-  return runTransaction(db, async (tx) => {
-    const ref = vaultRef(owner);
-    const snap = await tx.get(ref);
-    if (!snap.exists()) return;
-    const passwords: PasswordType[] = snap.data().passwords ?? [];
-    tx.update(ref, { passwords: passwords.filter((p) => p.id !== passwordId) });
+/**
+ * Admin only (firestore.rules): moves every Household login not already in
+ * the Admin's vault into it, and deletes the Household's list, in one
+ * transaction. Returns how many were moved.
+ */
+export const retireHouseholdPasswords = (uid: string, key: CryptoKey, familyId: string) =>
+  runTransaction(db, async (tx) => {
+    const ref = householdRef(familyId);
+    const household = (await tx.get(ref)).data() as UserDoc | undefined;
+    const vault = await readVault(tx, uid);
+    if (!Array.isArray(household?.passwords)) return 0;
+    const entries = vault.entries ?? [];
+    const moved = await sealLegacy(household.passwords, entries, uid, key);
+    appendSealed(tx, uid, entries, moved);
+    tx.update(ref, { passwords: deleteField() });
+    return moved.length;
   });
-};

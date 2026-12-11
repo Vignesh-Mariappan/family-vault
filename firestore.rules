@@ -10,7 +10,8 @@ rules_version = '2';
 //   vaults/{uid}       that person's password vault, encrypted client-side: theirs alone
 //   families/{id}      createdBy, members (uids), invites (lower-cased emails)
 //   households/{id}    the family's shared vault (same id as the family):
-//                      documents, passwords, custom categories, edited by any member
+//                      documents, custom categories, edited by any member
+//                      (and the retired `passwords` list until an Admin removes it)
 // Membership (members, role, familyId) is never changed by an ordinary
 // client write, except the two first-sign-in cases below. Everything else
 // will go through the server (Admin SDK bypasses these rules).
@@ -144,10 +145,19 @@ service cloud.firestore {
       function contentOnly() {
         return request.resource.data.keys().hasOnly(['documents', 'passwords', 'customCategories']);
       }
+      // Shared passwords are retired (they were on the public legacy key): the
+      // old list can't be added to or changed, only deleted, and only by an
+      // Admin of this family (who first moves what's left into their own vault).
+      function passwordsRetired() {
+        return !('passwords' in request.resource.data.diff(resource.data).affectedKeys())
+          || (!('passwords' in request.resource.data)
+              && myProfile().role == 'Admin');
+      }
 
       allow get: if inFamily();
-      // Created by the first write to it (services/vault.ts ensureVault).
-      allow create, update: if inFamily() && contentOnly();
+      // Created by the first write to it (services/vault.ts ensureVault), never with passwords.
+      allow create: if inFamily() && contentOnly() && !('passwords' in request.resource.data);
+      allow update: if inFamily() && contentOnly() && passwordsRetired();
       // Deleted only with the family, by the server.
       allow list, delete: if false;
     }

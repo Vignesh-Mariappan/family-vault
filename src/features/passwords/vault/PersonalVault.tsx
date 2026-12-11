@@ -12,8 +12,11 @@ import AddPasswordDrawer from "../AddPasswordDrawer";
 import PasswordList from "../PasswordList";
 import PasswordVaultSkeleton from "../PasswordVaultSkeleton";
 import ChangePassphraseDialog from "./ChangePassphraseDialog";
+import SharedPasswords from "./SharedPasswords";
 import VaultSetup from "./VaultSetup";
 import VaultUnlock from "./VaultUnlock";
+
+const NO_ENTRIES: VaultDoc["entries"] = [];
 
 /** Shown once after the move from the old storage: the old key was public. */
 function LegacyNotice({ uid }: { uid: string }) {
@@ -72,6 +75,7 @@ function UnlockedVault({ uid, vault, dek }: { uid: string; vault: VaultDoc; dek:
       />
 
       {vault.legacyNotice && <LegacyNotice uid={uid} />}
+      <SharedPasswords uid={uid} dek={dek} entries={vault.entries ?? NO_ENTRIES} />
 
       {count === 0 ? (
         <div className="flex flex-col items-center justify-center">

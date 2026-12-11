@@ -1,8 +1,8 @@
 /**
  * The production bundle must not carry the legacy encryption key once legacy
  * support is gone. Skipped while lib/legacyCrypto.ts is still needed (the
- * migration window, and the Household's shared passwords): until then the
- * key is in a lazily loaded chunk, which is still public.
+ * migration window: members' old lists, and the retired Household list):
+ * until then the key is in a lazily loaded chunk, which is still public.
  *
  * TODO(legacy-vault): un-skip when lib/legacyCrypto.ts, crypto-js and
  * VITE_ENCRYPTION_KEY are removed. It builds the app (~30 s).

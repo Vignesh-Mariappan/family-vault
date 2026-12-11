@@ -413,7 +413,32 @@ describe("households/{familyId}: the family's shared vault", () => {
     await assertSucceeds(updateDoc(doc(arjun, "households/raman"), { "documents.HOME": [], customCategories: [] }));
     const maya = as("maya").db;
     await assertSucceeds(getDoc(doc(maya, "households/raman")));
-    await assertSucceeds(updateDoc(doc(maya, "households/raman"), { passwords: arrayUnion({ id: "p1" }) }));
+    await assertSucceeds(updateDoc(doc(maya, "households/raman"), { "documents.HOME": [] }));
+  });
+
+  it("shared passwords are retired: nobody adds or changes them; only an Admin deletes the list", async () => {
+    const arjun = as("arjun").db;
+    await assertFails(setDoc(doc(arjun, "households/raman"), { passwords: [] }));
+    await seedHousehold(); // has the old list
+    const maya = as("maya").db;
+    for (const db of [arjun, maya]) {
+      await assertFails(updateDoc(doc(db, "households/raman"), { passwords: arrayUnion({ id: "p1" }) }));
+      await assertFails(updateDoc(doc(db, "households/raman"), { passwords: [{ id: "x" }] }));
+    }
+    // Documents still change while the old list is there.
+    await assertSucceeds(updateDoc(doc(arjun, "households/raman"), { "documents.HOME": [] }));
+    await assertFails(updateDoc(doc(arjun, "households/raman"), { passwords: deleteField() }));
+    await assertFails(updateDoc(doc(as("zed").db, "households/raman"), { passwords: deleteField() }));
+    // The Admin moves them into their own vault and deletes the list, in one transaction.
+    await assertSucceeds(setDoc(doc(maya, "vaults/maya"), VAULT));
+    await assertSucceeds(
+      runTransaction(maya, async (tx) => {
+        await tx.get(doc(maya, "households/raman"));
+        await tx.get(doc(maya, "vaults/maya"));
+        tx.update(doc(maya, "vaults/maya"), { entries: [ENTRY], legacyNotice: true });
+        tx.update(doc(maya, "households/raman"), { passwords: deleteField() });
+      })
+    );
   });
 
   it("a member can read it before it exists (Home listens to it from the start)", async () => {
