@@ -82,9 +82,17 @@ service cloud.firestore {
         && request.resource.data.invites == []
         && hasProfile() && myProfile().role == 'Admin' && myProfile().familyId == familyId;
 
-      // Admins manage invites. Members are only ever added by isJoining();
-      // removing members is done by the server.
-      allow update: if (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['invites']))
+      // A family name, when set, is trimmed and 1-40 characters. Unset means
+      // the default ("<Admin>'s Family", worked out by the app).
+      function validName() {
+        let after = request.resource.data;
+        return !('name' in after)
+          || (after.name is string && after.name.size() >= 1 && after.name.size() <= 40 && after.name.trim() == after.name);
+      }
+
+      // Admins manage invites and the family name. Members are only ever
+      // added by isJoining(); removing members is done by the server.
+      allow update: if (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['invites', 'name']) && validName())
         || isJoining();
 
       allow delete: if false;

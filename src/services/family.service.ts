@@ -1,4 +1,4 @@
-import { arrayRemove, arrayUnion, doc, updateDoc } from "firebase/firestore";
+import { arrayRemove, arrayUnion, deleteField, doc, updateDoc } from "firebase/firestore";
 import { getIdToken, signOut } from "firebase/auth";
 import { auth, db } from "@/lib/firebase";
 
@@ -140,3 +140,13 @@ export const removeInvite = (familyId: string, email: string) =>
 export const NICKNAME_MAX_LENGTH = 50;
 
 export const updateNickname = (uid: string, nickName: string) => updateDoc(doc(db, "users", uid), { nickName });
+
+/** Matches firestore.rules (families: validName). */
+export const FAMILY_NAME_MAX_LENGTH = 40;
+
+/** Admin only (rules). An empty name goes back to the default, "<Admin>'s Family". */
+export const renameFamily = (familyId: string, rawName: string) => {
+  const name = rawName.trim().replace(/\s+/g, " ");
+  if (name.length > FAMILY_NAME_MAX_LENGTH) throw new Error(`Use at most ${FAMILY_NAME_MAX_LENGTH} characters.`);
+  return updateDoc(doc(db, "families", familyId), { name: name || deleteField() });
+};

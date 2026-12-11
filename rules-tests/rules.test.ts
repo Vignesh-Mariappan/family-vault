@@ -191,6 +191,34 @@ describe("families/{id}", () => {
     await assertFails(updateDoc(doc(as("zed").db, "families/raman"), { invites: arrayUnion("eve@example.com") }));
   });
 
+  it("the Admin names the family, renames it and resets it to the default", async () => {
+    const fam = doc(as("maya").db, "families/raman");
+    await assertSucceeds(updateDoc(fam, { name: "The Ramans" }));
+    await assertSucceeds(updateDoc(fam, { name: "x".repeat(40) }));
+    await assertSucceeds(updateDoc(fam, { name: deleteField() }));
+  });
+
+  it("the family name: Admin only, a trimmed string of 1-40 characters", async () => {
+    await assertFails(updateDoc(doc(as("arjun").db, "families/raman"), { name: "Arjun's" }));
+    await assertFails(updateDoc(doc(as("zed").db, "families/raman"), { name: "Zed's" }));
+    const fam = doc(as("maya").db, "families/raman");
+    await assertFails(updateDoc(fam, { name: "" }));
+    await assertFails(updateDoc(fam, { name: "   " }));
+    await assertFails(updateDoc(fam, { name: " The Ramans" }));
+    await assertFails(updateDoc(fam, { name: "x".repeat(41) }));
+    await assertFails(updateDoc(fam, { name: 42 }));
+    await assertFails(updateDoc(fam, { name: "Ramans", members: arrayUnion("zed") }));
+  });
+
+  it("an invited user joining a named family still works", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, "families/raman"), { name: "The Ramans" });
+    });
+    await assertSucceeds(
+      updateDoc(doc(as("dave").db, "families/raman"), { members: arrayUnion("dave"), invites: arrayRemove("dave@example.com") })
+    );
+  });
+
   it("even the Admin cannot change members or the creator, or delete the family (server only)", async () => {
     const fam = doc(as("maya").db, "families/raman");
     await assertFails(updateDoc(fam, { members: arrayRemove("arjun") }));

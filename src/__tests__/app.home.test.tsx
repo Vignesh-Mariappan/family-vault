@@ -15,7 +15,7 @@ describe("Home", () => {
     seedFamily();
     renderApp("/");
     await screen.findByText("Ally");
-    const titles = await screen.findAllByText(/Ally|Bob Member|Carol Member/);
+    const titles = await screen.findAllByText(/^(Ally|Bob Member|Carol Member)$/);
     expect(titles.map((t) => t.textContent)).toEqual(["Ally", "Bob Member", "Carol Member"]);
   });
 

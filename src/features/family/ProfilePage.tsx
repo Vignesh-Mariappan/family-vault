@@ -6,6 +6,7 @@ import { useAuthUser } from "@/hooks/useAuth";
 import { useFamilyMembers } from "@/hooks/useFamily";
 import { logout } from "@/services/auth.service";
 import FamilyMembersData from "./FamilyMembersData";
+import FamilyName from "./FamilyName";
 import InviteMemberForm from "./InviteMemberForm";
 import Nickname from "./Nickname";
 import ProfileSkeleton from "./ProfileSkeleton";
@@ -81,6 +82,14 @@ export default function ProfilePage() {
           <InstallAppCard />
         </Panel>
       </div>
+
+      <Panel
+        title="Your family"
+        description={isAdmin ? "Everyone in the family sees this name. Only Admins can change it." : "Admins choose the family's name."}
+        delay={120}
+      >
+        <FamilyName familyId={user?.familyId} members={profiles} isAdmin={isAdmin} />
+      </Panel>
 
       {isAdmin && (
         <Panel title="Invite family" description="We email them a link. They join your vault the first time they sign in with Google using this address." delay={140}>

@@ -3,7 +3,7 @@ import { ArrowUpRight, FileStack, HardDrive, KeyRound, UsersRound } from "lucide
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { BUILT_IN_CATEGORIES } from "@/config/categories";
 import { useAuthUser } from "@/hooks/useAuth";
-import { useFamilyMembers, useUserProfile } from "@/hooks/useFamily";
+import { useFamilyMembers, useFamilyName, useUserProfile } from "@/hooks/useFamily";
 import { useVaultStats } from "@/hooks/useVaultStats";
 import { formatBytes } from "@/lib/format";
 import UserCards from "./UserCards";
@@ -93,6 +93,7 @@ function VaultSummary({ uid, members }: { uid: string; members: number }) {
 export default function HomePage() {
   const { profiles, loading, error } = useFamilyMembers();
   const uid = useAuthUser()?.uid;
+  const { name: familyName } = useFamilyName(profiles);
 
   if (loading) return <UserLoading />;
   if (error) return <p className="py-16 text-center text-muted-foreground">Error loading family data</p>;
@@ -104,8 +105,8 @@ export default function HomePage() {
         <div className="flex items-end justify-between">
           <div>
             <p className="kicker">Shared with</p>
-            <h2 id="family-heading" className="display text-2xl font-semibold">
-              Your family
+            <h2 id="family-heading" className="display break-words text-2xl font-semibold">
+              {familyName}
             </h2>
           </div>
           <Link to="/profile" className="text-sm font-medium text-signal hover:underline underline-offset-4">

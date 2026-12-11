@@ -31,7 +31,7 @@ vi.mock("@/features/scanner/lib/scanPages", async (importOriginal) => {
     } as unknown as ScanPage),
     prefetchPages: () => {},
     startPageFiles: (pages: ScanPage[], { title }: { title: string }) =>
-      pages.map((p, i) => {
+      pages.map((_page, i) => {
         const name = `${title}-${i + 1}.jpg`;
         return { name, estimatedSize: 10, file: Promise.resolve(new File(["jpg"], name, { type: "image/jpeg" })) };
       }),
