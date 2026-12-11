@@ -1,5 +1,8 @@
 {
   "functions": {
+    "api/household.ts": {
+      "maxDuration": 60
+    },
     "api/membership.ts": {
       "maxDuration": 60
     }
