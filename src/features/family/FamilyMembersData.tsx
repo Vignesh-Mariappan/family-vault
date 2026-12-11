@@ -1,5 +1,5 @@
 import { PopoverClose } from "@radix-ui/react-popover";
-import { MailPlus, RotateCw, Trash2, UserMinus } from "lucide-react";
+import { MailPlus, RotateCw, ShieldCheck, Trash2, UserMinus } from "lucide-react";
 import { memo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,8 +9,9 @@ import { useAuthUser } from "@/hooks/useAuth";
 import { memberName, useFamilyDoc, useFamilyId } from "@/hooks/useFamily";
 import { useDocSelector, userPath } from "@/hooks/useFirestoreDoc";
 import { shallowEqual } from "@/lib/structuralSharing";
-import { removeInvite, removeMember, sendInviteEmail } from "@/services/family.service";
-import { UserRole, type UserDoc, type UserProfile } from "@/types";
+import { makeAdmin, removeInvite, removeMember, sendInviteEmail } from "@/services/family.service";
+import { UserRole, type UserProfile } from "@/types";
+import { describeStored, selectStored } from "./stored";
 
 const initials = (name: string) =>
   name
@@ -29,23 +30,12 @@ function SectionTitle({ title, count }: { title: string; count: number }) {
   );
 }
 
-const pluralize = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-/** What a member has stored: it all goes with them if they're removed. */
-const selectStored = (s: { data: UserDoc | null }) => ({
-  documents: Object.values(s.data?.documents ?? {}).reduce((total, list) => total + (list?.length ?? 0), 0),
-  passwords: s.data?.passwords?.length ?? 0,
-});
-
 function RemoveMemberButton({ member }: { member: UserProfile }) {
   const name = memberName(member) || member.email;
   const stored = useDocSelector(userPath(member.uid), selectStored, shallowEqual);
   const [open, setOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const goesWith =
-    stored.documents || stored.passwords
-      ? `Their ${[stored.documents && pluralize(stored.documents, "document"), stored.passwords && pluralize(stored.passwords, "password")].filter(Boolean).join(" and ")} will go with them.`
-      : "They haven't stored anything yet.";
+  const goesWith = describeStored(stored) ? `Their ${describeStored(stored)} will go with them.` : "They haven't stored anything yet.";
 
   const handleRemove = async () => {
     setRemoving(true);
@@ -95,7 +85,50 @@ function RemoveMemberButton({ member }: { member: UserProfile }) {
   );
 }
 
-const MemberRow = memo(function MemberRow({ member, canRemove }: { member: UserProfile; canRemove: boolean }) {
+function MakeAdminButton({ member }: { member: UserProfile }) {
+  const name = memberName(member) || member.email;
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const handlePromote = async () => {
+    setSaving(true);
+    try {
+      await makeAdmin(member.uid);
+      toast.success(`${name} is now an Admin.`);
+      // The buttons go away with the next snapshot of their record.
+    } catch (error) {
+      console.error("Error making admin:", error);
+      toast.error(error instanceof Error ? error.message : "Couldn't make them an Admin. Please try again.");
+      setSaving(false);
+      setOpen(false);
+    }
+  };
+
+  return (
+    <Popover open={open} onOpenChange={(next) => !saving && setOpen(next)}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={`Make ${name} an Admin`} title="Make Admin" className="shrink-0 cursor-pointer rounded-full">
+          <ShieldCheck className="h-4 w-4" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-72" role="alertdialog" aria-label={`Make ${name} an Admin`}>
+        <p className="mb-1 font-display text-base font-semibold">Make {name} an Admin?</p>
+        <p className="mb-1 text-sm">They'll be able to invite and remove members, and make others Admins, just like you.</p>
+        <p className="mb-3 text-xs text-muted-foreground">Admins can't remove each other, so only they can undo this, by leaving.</p>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" size="sm" className="cursor-pointer" onClick={() => setOpen(false)} disabled={saving}>
+            Cancel
+          </Button>
+          <Button size="sm" className="cursor-pointer" onClick={handlePromote} disabled={saving}>
+            {saving ? "Saving…" : "Make Admin"}
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+const MemberRow = memo(function MemberRow({ member, canManage }: { member: UserProfile; canManage: boolean }) {
   return (
     <li className="flex items-center gap-3 rounded-3xl bg-secondary/50 p-2.5 pr-4">
       {member.photoURL ? (
@@ -111,7 +144,12 @@ const MemberRow = memo(function MemberRow({ member, canRemove }: { member: UserP
       </div>
       {member.nickName && <span className="hidden shrink-0 rounded-full border px-2.5 py-1 text-xs sm:inline">{member.nickName}</span>}
       <span className="kicker hidden shrink-0 sm:inline">{member.role}</span>
-      {canRemove && <RemoveMemberButton member={member} />}
+      {canManage && (
+        <span className="flex shrink-0 items-center">
+          <MakeAdminButton member={member} />
+          <RemoveMemberButton member={member} />
+        </span>
+      )}
     </li>
   );
 });
@@ -122,8 +160,8 @@ function MembersList({ members, currentUid, isAdmin }: { members: readonly UserP
       <SectionTitle title="Vault Members" count={members.length} />
       <ul className="flex flex-col gap-2">
         {members.map((member) => (
-          // An Admin removes Members: never themselves, never another Admin (the server enforces it too).
-          <MemberRow key={member.uid} member={member} canRemove={isAdmin && member.uid !== currentUid && member.role !== UserRole.Admin} />
+          // An Admin promotes or removes Members: never themselves, never another Admin (the server enforces it too).
+          <MemberRow key={member.uid} member={member} canManage={isAdmin && member.uid !== currentUid && member.role !== UserRole.Admin} />
         ))}
       </ul>
     </section>

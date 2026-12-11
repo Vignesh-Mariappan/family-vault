@@ -1,6 +1,6 @@
 {
   "functions": {
-    "api/remove-member.ts": {
+    "api/membership.ts": {
       "maxDuration": 60
     }
   },

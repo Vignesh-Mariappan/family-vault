@@ -3,9 +3,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "@/test/renderApp";
 import { BOB, seedFamily } from "@/test/fixtures";
-import { authControl, authState, db, runFakeTransaction } from "@/test/fakeFirebase";
-import { inviteEmailApi, removeMemberApi } from "@/test/setup";
-import { planRemoval } from "../../api/remove-member";
+import { authControl, authState, db, runFakeTransaction, storageControl } from "@/test/fakeFirebase";
+import { inviteEmailApi } from "@/test/setup";
+import { membershipApi } from "@/test/fakeMembershipApi";
+import { planRemoval } from "../../api/membership";
 
 describe("Profile", () => {
   it("shows the signed-in member, their nickname and the copyright footer", async () => {
@@ -149,10 +150,11 @@ describe("Removing a member", () => {
 
     expect(await screen.findByText("Bob Member was removed from the family. We've emailed them.")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText("bob@example.com")).not.toBeInTheDocument());
-    expect(removeMemberApi.requests).toEqual([{ uid: "bob", caller: "alice" }]);
+    expect(membershipApi.requests).toEqual([{ action: "remove", uid: "bob", caller: "alice" }]);
     expect(db.get("families/fam1")!.members).toEqual(["alice", "carol"]);
-    expect(db.get("families/fam_bob_solo")).toEqual({ createdBy: "bob", members: ["bob"], invites: [] });
-    expect(db.get("users/bob")).toMatchObject({ role: "Admin", familyId: "fam_bob_solo" });
+    const { familyId, role } = db.get("users/bob")!;
+    expect(role).toBe("Admin");
+    expect(db.get(`families/${familyId}`)).toEqual({ createdBy: "bob", members: ["bob"], invites: [] });
     expect(db.get("users/bob")!.documents.HEALTH).toHaveLength(1);
   });
 
@@ -170,7 +172,7 @@ describe("Removing a member", () => {
     renderApp("/profile");
     await user.click(await screen.findByRole("button", { name: "Remove Bob Member" }));
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
-    expect(removeMemberApi.requests).toEqual([]);
+    expect(membershipApi.requests).toEqual([]);
     expect(screen.getByText("bob@example.com")).toBeInTheDocument();
   });
 
@@ -191,7 +193,7 @@ describe("Removing a member", () => {
 
   it("warns the Admin when old file links couldn't all be switched off", async () => {
     seedFamily();
-    removeMemberApi.linksRevoked = false;
+    membershipApi.linksRevoked = false;
     const user = userEvent.setup();
     renderApp("/profile");
     await user.click(await screen.findByRole("button", { name: "Remove Bob Member" }));
@@ -201,7 +203,7 @@ describe("Removing a member", () => {
 
   it("shows the server's refusal and keeps the member", async () => {
     seedFamily();
-    removeMemberApi.status = 500;
+    membershipApi.status = 500;
     const user = userEvent.setup();
     renderApp("/profile");
     await user.click(await screen.findByRole("button", { name: "Remove Bob Member" }));
@@ -221,5 +223,142 @@ describe("Removing a member", () => {
 
     expect(await screen.findByText(/no longer part of that family/i)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Ally" })).not.toBeInTheDocument());
+  });
+});
+
+describe("Making someone an Admin", () => {
+  it("the Admin makes a Member an Admin, after confirming", async () => {
+    seedFamily();
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Make Bob Member an Admin" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Make Bob Member an Admin" });
+    expect(dialog).toHaveTextContent("Admins can't remove each other");
+    await user.click(within(dialog).getByRole("button", { name: "Make Admin" }));
+
+    expect(await screen.findByText("Bob Member is now an Admin.")).toBeInTheDocument();
+    expect(db.get("users/bob")!.role).toBe("Admin");
+    expect(membershipApi.requests).toEqual([{ action: "promote", uid: "bob", caller: "alice" }]);
+    // An Admin can't be promoted again or removed.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Remove Bob Member" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Make Bob Member an Admin" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make Carol Member an Admin" })).toBeInTheDocument();
+  });
+
+  it("a Member sees no Make Admin buttons", async () => {
+    seedFamily({ signIn: false });
+    authControl.setUser(BOB);
+    renderApp("/profile");
+    await screen.findByText("carol@example.com");
+    expect(screen.queryByRole("button", { name: /^make .* an admin$/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("Leaving the family", () => {
+  it("a Member leaves for a vault of their own, keeping what they stored", async () => {
+    seedFamily({ signIn: false });
+    authControl.setUser(BOB);
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Leave family" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Leave the family" });
+    expect(dialog).toHaveTextContent("keep your 1 document");
+    await user.click(within(dialog).getByRole("button", { name: "Leave" }));
+
+    expect(await screen.findByText(/you left the family/i)).toBeInTheDocument();
+    expect(membershipApi.requests).toEqual([{ action: "leave", caller: "bob" }]);
+    expect(db.get("families/fam1")!.members).toEqual(["alice", "carol"]);
+    const { familyId, role, documents } = db.get("users/bob")!;
+    expect(role).toBe("Admin");
+    expect(db.get(`families/${familyId}`)).toEqual({ createdBy: "bob", members: ["bob"], invites: [] });
+    expect(documents.HEALTH).toHaveLength(1);
+    // Home, in their own vault; not the "you were removed" notice.
+    expect(await screen.findByRole("heading", { name: "Your family" })).toBeInTheDocument();
+    expect(screen.queryByText(/no longer part of that family/i)).not.toBeInTheDocument();
+  });
+
+  it("the only Admin can't leave until someone else is an Admin", async () => {
+    seedFamily();
+    renderApp("/profile");
+    expect(await screen.findByRole("button", { name: "Leave family" })).toBeDisabled();
+    expect(screen.getByText("You're the only Admin. Make someone else an Admin first.")).toBeInTheDocument();
+  });
+
+  it("an Admin can leave once there is another Admin", async () => {
+    seedFamily();
+    db.update("users/bob", { role: "Admin" });
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Leave family" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave" }));
+    expect(await screen.findByText(/you left the family/i)).toBeInTheDocument();
+    expect(db.get("families/fam1")!.members).toEqual(["bob", "carol"]);
+  });
+
+  it("shows the server's refusal and stays in the family", async () => {
+    seedFamily({ signIn: false });
+    authControl.setUser(BOB);
+    membershipApi.status = 500;
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Leave family" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave" }));
+    expect(await screen.findByText("Couldn't leave the family. Please try again.")).toBeInTheDocument();
+    expect(db.get("users/bob")!.familyId).toBe("fam1");
+  });
+});
+
+describe("Deleting a vault", () => {
+  /** Alice alone in her vault, with two documents and a pending invite. */
+  const seedAlone = () => {
+    seedFamily();
+    db.set("families/fam1", { createdBy: "alice", members: ["alice"], invites: ["dave@example.com"] });
+  };
+
+  it("someone alone deletes everything, after typing DELETE, and is signed out", async () => {
+    seedAlone();
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Delete vault" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete your vault for good?" });
+    expect(dialog).toHaveTextContent("Your 2 documents will be deleted");
+    const confirm = within(dialog).getByRole("button", { name: "Delete forever" });
+    expect(confirm).toBeDisabled();
+    await user.type(within(dialog).getByLabelText(/type delete to confirm/i), "delet");
+    expect(confirm).toBeDisabled();
+    await user.type(within(dialog).getByLabelText(/type delete to confirm/i), "e");
+    expect(confirm).toBeDisabled(); // case matters
+    await user.clear(within(dialog).getByLabelText(/type delete to confirm/i));
+    await user.type(within(dialog).getByLabelText(/type delete to confirm/i), "DELETE");
+    await user.click(confirm);
+
+    expect(await screen.findByRole("button", { name: /unlock your vault/i })).toBeInTheDocument();
+    expect(authState.currentUser).toBeNull();
+    expect(membershipApi.requests).toEqual([{ action: "delete-vault", caller: "alice" }]);
+    expect(db.get("users/alice")).toBeUndefined();
+    expect(db.get("families/fam1")).toBeUndefined();
+    expect([...storageControl.objects.keys()].filter((p) => p.startsWith("documents/alice/"))).toEqual([]);
+    // Nobody else's files are touched.
+    expect(storageControl.objects.has("documents/bob/HEALTH/b1/b1.pdf")).toBe(true);
+  });
+
+  it("isn't offered while others are in the family", async () => {
+    seedFamily();
+    renderApp("/profile");
+    await screen.findByRole("button", { name: "Leave family" });
+    expect(screen.queryByRole("button", { name: "Delete vault" })).not.toBeInTheDocument();
+  });
+
+  it("shows the server's refusal and keeps everything", async () => {
+    seedAlone();
+    membershipApi.status = 500;
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Delete vault" }));
+    await user.type(await screen.findByLabelText(/type delete to confirm/i), "DELETE");
+    await user.click(screen.getByRole("button", { name: "Delete forever" }));
+    expect(await screen.findByText("Couldn't delete the vault. Please try again.")).toBeInTheDocument();
+    expect(authState.currentUser).not.toBeNull();
+    expect(db.get("users/alice")).toBeDefined();
   });
 });

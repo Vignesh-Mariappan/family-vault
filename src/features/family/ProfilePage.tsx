@@ -9,6 +9,7 @@ import FamilyMembersData from "./FamilyMembersData";
 import InviteMemberForm from "./InviteMemberForm";
 import Nickname from "./Nickname";
 import ProfileSkeleton from "./ProfileSkeleton";
+import VaultMembership from "./VaultMembership";
 import { UserRole } from "@/types";
 
 const initials = (name: string | undefined) =>
@@ -89,7 +90,9 @@ export default function ProfilePage() {
 
       <FamilyMembersData members={profiles} isAdmin={isAdmin} />
 
-      <div className="flex justify-center pt-2 animate-rise" style={{ animationDelay: "260ms" }}>
+      {user && <VaultMembership user={user} members={profiles} />}
+
+      <div className="flex justify-center pt-2 animate-rise" style={{ animationDelay: "280ms" }}>
         <Button className="cursor-pointer" variant="destructive" size="lg" onClick={logout}>
           <LogOut className="h-4 w-4" />
           Logout
