@@ -5,7 +5,9 @@ rules_version = '2';
 // Tested in rules-tests/ against the emulator: `npm run test:rules`.
 //
 // Model (docs/firestore-data-model.txt):
-//   users/{uid}        one person: role, familyId, documents, passwords, custom categories
+//   users/{uid}        one person: role, familyId, documents, custom categories
+//                      (and, until it's moved, the legacy `passwords` list)
+//   vaults/{uid}       that person's password vault, encrypted client-side: theirs alone
 //   families/{id}      createdBy, members (uids), invites (lower-cased emails)
 //   households/{id}    the family's shared vault (same id as the family):
 //                      documents, passwords, custom categories, edited by any member
@@ -44,11 +46,45 @@ service cloud.firestore {
         );
 
       // Your own content only. Never your role, family or email: no self-promotion to Admin.
+      // Passwords now live in vaults/{uid}: the legacy `passwords` list can only
+      // be deleted (by the move into the vault), never added or changed.
       allow update: if signedIn() && uid == me()
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['documents', 'passwords', 'customCategories', 'nickName', 'displayName', 'photoURL']);
+             .hasOnly(['documents', 'passwords', 'customCategories', 'nickName', 'displayName', 'photoURL'])
+        && (!('passwords' in request.resource.data.diff(resource.data).affectedKeys()) || !('passwords' in request.resource.data));
 
       allow list, delete: if false;
+    }
+
+    // A member's password vault (types VaultDoc, lib/vaultCrypto.ts). Everything
+    // secret in it is encrypted with a key only the owner's passphrase or
+    // recovery key opens; these rules keep even the ciphertext to the owner,
+    // and keep the record well-formed so the owner can't lock themselves out
+    // by accident (a missing wrapped key, a weaker key derivation).
+    match /vaults/{uid} {
+      function wrappedKey(w) {
+        return w is map && w.keys().hasOnly(['iv', 'data']) && w.iv is string && w.iv.size() == 16 && w.data is string && w.data.size() > 0;
+      }
+      function validVault() {
+        let v = request.resource.data;
+        return v.keys().hasOnly(['version', 'kdf', 'salt', 'wrappedDekByPassphrase', 'wrappedDekByRecovery', 'entries', 'legacyNotice'])
+          && v.keys().hasAll(['version', 'kdf', 'salt', 'wrappedDekByPassphrase', 'wrappedDekByRecovery', 'entries'])
+          && v.version == 1
+          && v.kdf is map && v.kdf.keys().hasOnly(['name', 'hash', 'iterations'])
+          && v.kdf.name == 'PBKDF2' && v.kdf.hash == 'SHA-256'
+          && v.kdf.iterations is int && v.kdf.iterations >= 600000 && v.kdf.iterations <= 10000000
+          && v.salt is string && v.salt.size() == 24
+          && wrappedKey(v.wrappedDekByPassphrase) && wrappedKey(v.wrappedDekByRecovery)
+          && v.entries is list && v.entries.size() <= 2000
+          && (!('legacyNotice' in v) || v.legacyNotice == true);
+      }
+      function owner() { return signedIn() && uid == me(); }
+
+      allow get: if owner();
+      allow create, update: if owner() && validVault();
+      // "Forgot the passphrase and lost the recovery key": start over.
+      allow delete: if owner();
+      allow list: if false;
     }
 
     match /families/{familyId} {

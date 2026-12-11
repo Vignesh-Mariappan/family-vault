@@ -1,13 +1,12 @@
-import { memo, useId, useMemo, useState } from "react";
+import { memo, useId, useState } from "react";
 import { Copy, Eye, EyeOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { decryptPassword } from "@/lib/crypto";
 import { formatTimestamp } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { PasswordType } from "@/types";
+import type { LoginItem } from "@/hooks/useVault";
 import { siteHue } from "@/lib/passwordHints";
 import { SiteMonogram } from "./siteMonogram";
 
@@ -24,20 +23,19 @@ const copy = async (text: string) => {
 };
 
 interface PasswordDetailsProps {
-  password: PasswordType;
+  password: LoginItem;
   /** Compact layout inside the phone dialog. */
   compact: boolean;
   /** Omitted when the viewer can't change this vault: no Delete button. */
-  onDelete?: (password: PasswordType) => void;
+  onDelete?: (password: LoginItem) => void;
 }
 
 /**
- * One saved login. Keyed by entry id by its parent, so revealing resets when
- * another entry is selected; the password is decrypted only while revealed.
+ * One saved login, already decrypted by the page. Keyed by entry id by its
+ * parent, so revealing resets when another entry is selected.
  */
 function PasswordDetails({ password, compact, onDelete }: PasswordDetailsProps) {
   const [revealed, setRevealed] = useState(false);
-  const plain = useMemo(() => (revealed ? decryptPassword(password.password) : ""), [revealed, password.password]);
   const ids = { username: useId(), password: useId(), notes: useId() };
 
   return (
@@ -86,13 +84,14 @@ function PasswordDetails({ password, compact, onDelete }: PasswordDetailsProps) 
           </Label>
           <div className="flex items-center gap-2">
             <div id={ids.password} className={cn(FIELD, "select-none font-mono tracking-wider", revealed && "text-signal")}>
-              {revealed ? plain : "••••••••"}
+              {password.damaged ? "Can't be decrypted" : revealed ? password.password : "••••••••"}
             </div>
             <Button
               variant="ghost"
               className={ICON_BUTTON}
               size="icon"
               aria-label={revealed ? "Hide password" : "Show password"}
+              disabled={password.damaged}
               onClick={() => setRevealed((r) => !r)}
             >
               {revealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -102,7 +101,8 @@ function PasswordDetails({ password, compact, onDelete }: PasswordDetailsProps) 
               className={cn(ICON_BUTTON, "bg-primary text-primary-foreground hover:bg-primary hover:brightness-105")}
               size="icon"
               aria-label="Copy password"
-              onClick={() => copy(decryptPassword(password.password))}
+              disabled={password.damaged}
+              onClick={() => copy(password.password)}
             >
               <Copy className="h-4 w-4" />
             </Button>

@@ -8,9 +8,9 @@ const LEVELS = [
   { label: "Strong", className: "bg-primary" },
 ] as const;
 
-/** Four-segment strength meter under the password field. */
-export function PasswordStrength({ value }: { value: string }) {
-  const score = scorePassword(value);
+/** Four-segment strength meter under a password field. `scorer` returns -1 (empty) or 0-3. */
+export function PasswordStrength({ value, scorer = scorePassword }: { value: string; scorer?: (value: string) => number }) {
+  const score = scorer(value);
   if (score < 0) return null;
   const level = LEVELS[score];
   return (

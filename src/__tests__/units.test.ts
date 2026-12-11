@@ -11,7 +11,7 @@ import {
 } from "@/services/categories.service";
 import { customCategoryOptions, DEFAULT_CATEGORY_OPTIONS, findCategoryOption } from "@/config/categories";
 import { CATEGORY_ICON_NAMES, CATEGORY_ICON_SEARCH_TEXT, CATEGORY_ICONS } from "@/config/categoryIcons";
-import { decryptPassword, encryptPassword } from "@/lib/crypto";
+import { decryptPassword, encryptPassword } from "@/lib/legacyCrypto";
 import { db, storageControl } from "@/test/fakeFirebase";
 import { storedDoc } from "@/test/fixtures";
 

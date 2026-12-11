@@ -102,12 +102,12 @@ describe("Household: the family's shared vault", () => {
     await waitFor(() => expect(db.get("households/fam1")!.passwords).toEqual([]));
   });
 
-  it("another member's passwords, opened by link, are read-only", async () => {
+  it("another member's passwords, opened by link, are private: not even their legacy list is shown", async () => {
     seedFamily();
     db.update("users/bob", { passwords: [{ id: "p1", website: "bank.example", username: "bob", password: "x", notes: "", createdAt: new Date(), updatedAt: new Date() }] });
     renderApp("/password-vault/bob");
-    await screen.findByText("Last Updated");
-    expect(screen.queryByRole("button", { name: "Delete password" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Passwords are private")).toBeInTheDocument();
+    expect(screen.queryByText("bank.example")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /save password/i })).not.toBeInTheDocument();
   });
 

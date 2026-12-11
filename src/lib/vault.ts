@@ -33,3 +33,9 @@ export const vaultStorageRoot = (owner: VaultOwner): string => {
   const familyId = householdFamilyId(owner);
   return familyId ? `household/${familyId}` : `documents/${owner}`;
 };
+
+/**
+ * A member's password vault: vaults/{uid}, readable and writable only by
+ * them. (Unrelated to the document vaults above, which the family shares.)
+ */
+export const passwordVaultPath = (uid: string | null | undefined): string | null => (uid ? `vaults/${uid}` : null);

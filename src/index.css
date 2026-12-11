@@ -363,3 +363,22 @@
     transform: translateX(-50%);
   }
 }
+
+/* Printing while the recovery key is on screen prints only the key. */
+@media print {
+  body:has(.print-area) * {
+    visibility: hidden;
+  }
+  body:has(.print-area) .print-area,
+  body:has(.print-area) .print-area * {
+    visibility: visible;
+  }
+  body:has(.print-area) .print-area {
+    position: fixed;
+    inset: 2rem auto auto 2rem;
+    width: calc(100% - 4rem);
+    color: #000;
+    background: #fff;
+    border-color: #000;
+  }
+}

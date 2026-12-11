@@ -53,8 +53,9 @@ describe("render & listener metrics", () => {
     await settle();
     results["Documents › commits to first stable paint"] = commits.count;
     results["Documents › active Firestore listeners"] = metrics.active;
+    // A saved password now goes to vaults/alice, which this page doesn't read.
     await measure("Documents: unrelated field changes (password saved)", () =>
-      db.update("users/alice", { passwords: [{ id: "p", website: "w", username: "u", password: "x", notes: "" }] })
+      db.set("vaults/alice", { version: 1, entries: [{ id: "p", iv: "i", ciphertext: "c", createdAt: "", updatedAt: "" }] })
     );
     await measure("Documents: a document in another category changes", () =>
       db.update("users/alice", { "documents.HEALTH": [storedDoc("alice", "HEALTH", "x1", "X-ray")] })

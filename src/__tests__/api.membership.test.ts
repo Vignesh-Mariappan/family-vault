@@ -509,12 +509,17 @@ describe("leave", () => {
 });
 
 describe("delete-vault", () => {
-  it("someone alone loses their files, records and account; nobody else's", async () => {
-    const { deps, docs, tokens, deletedAccounts } = makeDeps();
+  it("someone alone loses their files, records, password vault and account; nobody else's", async () => {
+    const seeded = seed();
+    seeded["vaults/zed"] = { version: 1, entries: [] };
+    seeded["vaults/maya"] = { version: 1, entries: [] };
+    const { deps, docs, tokens, deletedAccounts } = makeDeps(seeded);
     const res = await handleMembership(post({ action: "delete-vault" }, "token:zed"), ENV, deps);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ deleted: true, accountDeleted: true });
     expect(docs["users/zed"]).toBeUndefined();
+    expect(docs["vaults/zed"]).toBeUndefined();
+    expect(docs["vaults/maya"]).toBeDefined();
     expect(docs["families/other"]).toBeUndefined();
     expect(docs["households/other"]).toBeUndefined();
     expect([...tokens.keys()].filter((p) => p.startsWith("documents/zed/") || p.startsWith("household/other/"))).toEqual([]);
@@ -617,7 +622,7 @@ describe("delete-vault", () => {
     const second = recordingTx(seed());
     expect(await finishVaultDeletion(second.tx, "zed", "other")).toEqual({ ok: true, familyId: "other" });
     expect(second.readsComeFirst()).toBe(true);
-    expect(second.order.filter((o) => o.startsWith("delete"))).toEqual(["delete users/zed", "delete families/other", "delete households/other"]);
+    expect(second.order.filter((o) => o.startsWith("delete"))).toEqual(["delete users/zed", "delete vaults/zed", "delete families/other", "delete households/other"]);
   });
 
   it("the second step refuses if the caller's family changed in between", async () => {

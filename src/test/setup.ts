@@ -6,6 +6,12 @@ import { fakeHouseholdFetch, householdApi } from "./fakeHouseholdApi";
 import { fakeMembershipFetch, membershipApi } from "./fakeMembershipApi";
 import { resetAuthStore } from "@/stores/authStore";
 import { resetDocStore } from "@/stores/docStore";
+import { resetVaultKeyStore } from "@/stores/vaultKeyStore";
+import { kdfSettings } from "@/lib/vaultCrypto";
+
+// PBKDF2 at the real 600,000 rounds costs ~150 ms per derivation; the suites
+// derive hundreds of times. The real count is checked in vault.crypto.test.ts.
+export const TEST_KDF_ITERATIONS = 1_000;
 
 vi.mock("firebase/app", () => ({ initializeApp: () => ({ name: "fake-app" }) }));
 vi.mock("firebase/auth", async () => (await import("./fakeFirebase")).auth);
@@ -81,6 +87,8 @@ beforeEach(() => {
   // App-wide stores outlive a test's render: start every test from a fresh page load.
   resetAuthStore();
   resetDocStore();
+  resetVaultKeyStore();
+  kdfSettings.iterations = TEST_KDF_ITERATIONS;
   resetFakeFirebase();
   localStorage.clear();
   setMobileDevice(false);

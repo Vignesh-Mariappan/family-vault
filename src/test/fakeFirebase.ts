@@ -65,6 +65,8 @@ const docListeners = new Map<string, Set<Listener>>();
 export const metrics = {
   /** onSnapshot calls ever made. */
   subscriptions: 0,
+  /** Every path a listener was ever attached to (since the last reset). */
+  subscribedPaths: new Set<string>(),
   /** Snapshots delivered to listeners. */
   deliveries: 0,
   /** Currently attached listeners. */
@@ -79,6 +81,7 @@ export const metrics = {
   },
   reset() {
     this.subscriptions = 0;
+    this.subscribedPaths.clear();
     this.deliveries = 0;
   },
 };
@@ -181,9 +184,11 @@ export const firestore = {
   },
   setDoc: async (ref: DocRef, data: Data) => applySet(ref.path, data),
   updateDoc: async (ref: DocRef, fields: Data) => applyUpdate(ref.path, fields),
+  deleteDoc: async (ref: DocRef) => applyDelete(ref.path),
   onSnapshot: (ref: DocRef, next: Listener["next"] | { next: Listener["next"] }, error?: Listener["error"]) => {
     const listener: Listener = typeof next === "function" ? { next, error } : { next: next.next, error };
     metrics.subscriptions++;
+    metrics.subscribedPaths.add(ref.path);
     if (!docListeners.has(ref.path)) docListeners.set(ref.path, new Set());
     docListeners.get(ref.path)!.add(listener);
     queueMicrotask(() => {
@@ -203,8 +208,14 @@ export const firestore = {
       get: async (ref: DocRef) => snapshotOf(ref),
       update: (ref: DocRef, fields: Data) => void writes.push(() => applyUpdate(ref.path, fields)),
       set: (ref: DocRef, data: Data) => void writes.push(() => applySet(ref.path, data)),
+      delete: (ref: DocRef) => void writes.push(() => applyDelete(ref.path)),
     };
     const result = await fn(tx);
+    // An interruption (lost connection, closed tab) after the work but before the commit: nothing is written.
+    if (firestoreControl.failNextCommit) {
+      firestoreControl.failNextCommit = false;
+      throw Object.assign(new Error("The transaction was interrupted."), { code: "unavailable" });
+    }
     writes.forEach((w) => w());
     return result;
   },
@@ -213,6 +224,8 @@ export const firestore = {
 export const firestoreControl = {
   /** Paths whose listeners fail with permission-denied. */
   denied: new Set<string>(),
+  /** Makes the next client transaction fail at commit time, writing nothing. */
+  failNextCommit: false,
 };
 
 /** Seed or read documents directly, bypassing the app. */
@@ -382,6 +395,7 @@ export const resetFakeFirebase = () => {
   objects.clear();
   metrics.reset();
   firestoreControl.denied.clear();
+  firestoreControl.failNextCommit = false;
   storageControl.failUpload = () => false;
   storageControl.failDelete = () => false;
   authListeners.clear();

@@ -5,40 +5,40 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/utils";
-import type { VaultOwner } from "@/lib/vault";
-import { deletePassword } from "@/services/passwords.service";
-import type { PasswordType } from "@/types";
+import type { LoginItem } from "@/hooks/useVault";
 import PasswordDetails from "./PasswordDetails";
 import { SiteMonogram } from "./siteMonogram";
 
 /** Below Tailwind's sm breakpoint the details open in a dialog. */
 const PHONE_QUERY = "(max-width: 639px)";
 
-/** `owner`: the vault the entries are in; null when the viewer can't change it (no Delete). */
-export default function PasswordList({ passwords, owner }: { passwords: PasswordType[]; owner: VaultOwner | null }) {
+/**
+ * Decrypted logins: a list, and the selected one's details beside it (in a
+ * dialog on phones). `onDelete` removes an entry from wherever it's stored.
+ */
+export default function PasswordList({ passwords, onDelete }: { passwords: LoginItem[]; onDelete: (id: string) => Promise<void> }) {
   const isMobile = useMediaQuery(PHONE_QUERY);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   // The chosen entry while it exists; otherwise the first one.
   const selected = passwords.find((p) => p.id === selectedId) ?? passwords[0] ?? null;
 
-  const select = (password: PasswordType) => {
+  const select = (password: LoginItem) => {
     setSelectedId(password.id);
     if (isMobile) setDialogOpen(true);
   };
 
   const handleDelete = useCallback(
-    async (password: PasswordType) => {
-      if (!owner) return;
+    async (password: LoginItem) => {
       try {
-        await deletePassword(owner, password.id);
+        await onDelete(password.id);
         toast.success("Deleted password from the vault successfully!");
       } catch (error) {
         console.error("Error deleting password:", error);
         toast.error("Error deleting password from the vault");
       }
     },
-    [owner]
+    [onDelete]
   );
 
   return (
@@ -75,7 +75,7 @@ export default function PasswordList({ passwords, owner }: { passwords: Password
       {!isMobile && (
         <div className="sticky top-20 sm:col-span-3">
           {selected ? (
-            <PasswordDetails key={selected.id} password={selected} compact={false} onDelete={owner ? handleDelete : undefined} />
+            <PasswordDetails key={selected.id} password={selected} compact={false} onDelete={handleDelete} />
           ) : (
             <Card className="h-full flex items-center justify-center p-8">
               <p className="text-muted-foreground">Select a password to view details</p>
@@ -88,7 +88,7 @@ export default function PasswordList({ passwords, owner }: { passwords: Password
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogContent className="p-0 overflow-hidden" aria-describedby={undefined}>
             <DialogTitle className="sr-only">{selected.website}</DialogTitle>
-            <PasswordDetails key={selected.id} password={selected} compact onDelete={owner ? handleDelete : undefined} />
+            <PasswordDetails key={selected.id} password={selected} compact onDelete={handleDelete} />
           </DialogContent>
         </Dialog>
       )}

@@ -48,9 +48,12 @@ What was done in the refactor, what is still wrong, and what to do next, ordered
 
 ## 2. Security: fix before trusting this with real data
 
-1. **The vault encryption key ships in the JS bundle.** `VITE_*` variables are inlined at build time, so anyone who loads the site can read `VITE_ENCRYPTION_KEY` and decrypt every stored password. Today the AES layer is obfuscation, not protection.
-   *Fix:* derive a per-user key client-side from a vault passphrase (PBKDF2/Argon2 via WebCrypto, salt stored per user, key never persisted), or move decryption behind a Cloud Function with per-user KMS keys. Replace crypto-js with WebCrypto (AES-GCM, authenticated) at the same time. Plan a migration: decrypt with the old key, re-encrypt with the new one on first unlock.
-2. **Passwords live in `users/{uid}.passwords`.** Every family member who can read your user doc (needed to list your documents) downloads your encrypted vault too. Move them to `users/{uid}/private/vault` (or a `vaults/{uid}` collection) with owner-only rules. This also shrinks the user doc every member streams.
+1. ~~The vault encryption key ships in the JS bundle.~~ **Done for members' passwords:** envelope encryption with WebCrypto only (`lib/vaultCrypto.ts`). A random AES-GCM 256 data key encrypts each whole entry (site, username, password, notes; fresh 12-byte IV; uid + entry id as AAD). It is stored wrapped twice: by a PBKDF2-SHA256 key from a vault passphrase (600,000 rounds, 16-byte salt per vault, count stored and raised on unlock) and by a 160-bit recovery key shown once. Changing the passphrase re-wraps; entries are never re-encrypted. The unlocked key lives only in memory, non-extractable (`stores/vaultKeyStore.ts`), and locks after 15 min idle, 5 min hidden, on sign-out and on account change. Old `users/{uid}.passwords` move in on the first unlock, in one transaction with deleting them, followed by a one-time "change your important passwords" notice.
+   **Still open:**
+   * **The Household's shared passwords** (`households/{id}.passwords`) still use crypto-js and the public `VITE_ENCRYPTION_KEY`: a shared vault needs a key every member can open, which a per-person passphrase doesn't give. Options: per-member key pairs (ECDH P-256, the family key wrapped to each member's public key, re-keyed when someone leaves), or a family passphrase. Until then the Household page says "not end-to-end encrypted yet".
+   * **Remove legacy support** (`lib/legacyCrypto.ts`, crypto-js, `VITE_ENCRYPTION_KEY`; it's a lazy chunk now, but still public) once the Household has a real key and the migration window closes. Members who never return keep their old list in `users/{uid}` until then: a one-off server script should delete what's left at the end of the window. Then un-skip `src/__tests__/vault.bundle.test.ts`.
+   * The recovery key can't be regenerated, and the data key can't be rotated (someone who once had the passphrase *and* a copy of the record keeps the key). Add "new recovery key" and "rotate key (re-encrypt everything)".
+2. ~~Passwords live in `users/{uid}.passwords`.~~ **Done:** `vaults/{uid}`, readable and writable only by its owner, with field-level rules (both wrapped keys required, PBKDF2-SHA256 with at least 600,000 rounds, nothing extra) and emulator tests. `users/{uid}` can no longer take a `passwords` field, only lose it. Other members' password pages say "private" and request nothing. Deleting a vault deletes `vaults/{uid}` too.
 3. ~~Rules not in the repo.~~ **Done:** `firestore.rules` and `storage.rules` are in the repo, with emulator tests in `rules-tests/` (`npm run test:rules`). The live rules turned out to be fully open (`allow read, write: if true`); publish the repo's rules (README → Security rules).
 4. ~~Invite claiming is unchecked.~~ **Done in the rules:** a join must add exactly `auth.uid` and remove exactly the verified `auth.token.email`, only for a user with no profile yet. Still open: if two families invite the same address, the first match wins.
 5. ~~Every member sees the invite form.~~ **Done:** Admin only, in the UI and the rules.
@@ -67,7 +70,7 @@ What was done in the refactor, what is still wrong, and what to do next, ordered
 
 ## 4. Next steps, in order
 
-1. Security items 1, 2 and 6 (key handling, vault location, tokened download URLs).
+1. Security: a real key for the Household's passwords, then removing legacy crypto (item 1, still open); item 6 (tokened download URLs).
 2. CI: GitHub Actions running `npm ci && npm run check && npm run build` on every PR.
 3. Documents → subcollection migration (with a one-off migration script and dual-read period).
 4. Catch-all route, listener retry, scanner tests.

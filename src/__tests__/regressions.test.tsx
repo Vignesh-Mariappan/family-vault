@@ -7,6 +7,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "@/test/renderApp";
 import { seedFamily, storedDoc } from "@/test/fixtures";
+import { seedVault, unlockInUi } from "@/test/vault";
 import { authControl, authState, db, metrics } from "@/test/fakeFirebase";
 
 const settle = () => act(() => new Promise((r) => setTimeout(r, 30)));
@@ -91,19 +92,25 @@ describe("password vault", () => {
 
   it("keeps the add form's labels on its own inputs once a password is shown (no duplicate ids)", async () => {
     seedFamily();
+    await seedVault("alice");
     const user = userEvent.setup();
     renderApp("/password-vault/alice");
+    await unlockInUi(user);
     await screen.findByText("No Passwords Saved");
     await add(user, "one.example");
     await screen.findByText("Last Updated");
     await add(user, "two.example");
-    expect(db.get("users/alice")!.passwords.map((p: { website: string }) => p.website)).toEqual(["one.example", "two.example"]);
+    expect(await screen.findByRole("button", { name: /two\.example/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /one\.example/ })).toBeInTheDocument();
+    expect(db.get("vaults/alice")!.entries).toHaveLength(2);
   });
 
   it("does not rebuild the details card when the password is revealed", async () => {
     seedFamily();
+    await seedVault("alice");
     const user = userEvent.setup();
     renderApp("/password-vault/alice");
+    await unlockInUi(user);
     await screen.findByText("No Passwords Saved");
     await add(user, "bank.example");
     const card = (await screen.findByText("Last Updated")).closest("[data-slot=card]") as HTMLElement;
@@ -114,8 +121,10 @@ describe("password vault", () => {
 
   it("keeps the selected entry when another password is added", async () => {
     seedFamily();
+    await seedVault("alice");
     const user = userEvent.setup();
     renderApp("/password-vault/alice");
+    await unlockInUi(user);
     await screen.findByText("No Passwords Saved");
     await add(user, "one.example");
     await add(user, "two.example");

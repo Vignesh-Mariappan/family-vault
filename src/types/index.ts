@@ -52,11 +52,15 @@ export interface StoredDocument {
 /** Firestore Timestamp, or a Date for records written before the server converted it. */
 export type TimestampLike = { seconds: number; nanoseconds: number } | Date;
 
+/**
+ * A login in the Household (households/{id}.passwords), and in a member's
+ * record before the move to vaults/{uid} (users/{uid}.passwords, legacy).
+ */
 export type PasswordType = {
   id: string;
   website: string;
   username: string;
-  /** AES ciphertext (see lib/crypto.ts). */
+  /** crypto-js AES ciphertext under the public VITE_ENCRYPTION_KEY (lib/legacyCrypto.ts). */
   password: string;
   notes: string;
   createdAt: TimestampLike;
@@ -73,7 +77,49 @@ export interface UserDoc {
   familyId?: string;
   customCategories?: CustomCategory[];
   documents?: Record<string, StoredDocument[]>;
+  /** Legacy: moved to vaults/{uid} (and deleted) on the first unlock. */
   passwords?: PasswordType[];
+}
+
+/** How the passphrase key is derived. */
+export interface KdfParams {
+  name: "PBKDF2";
+  hash: "SHA-256";
+  iterations: number;
+}
+
+/** A key wrapped with AES-GCM: base64 IV and ciphertext. */
+export interface WrappedKey {
+  iv: string;
+  data: string;
+}
+
+/** The two wrapped copies of the vault's data key, and how to open the passphrase one. */
+export interface VaultKeys {
+  kdf: KdfParams;
+  /** base64, 16 bytes; new on every passphrase change. */
+  salt: string;
+  wrappedDekByPassphrase: WrappedKey;
+  wrappedDekByRecovery: WrappedKey;
+}
+
+/** One encrypted login: site, username, password and notes are all in `ciphertext`. */
+export interface VaultEntry {
+  id: string;
+  /** base64, 12 bytes, fresh for every encryption. */
+  iv: string;
+  ciphertext: string;
+  /** ISO 8601. */
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** vaults/{uid}: a member's password vault. Only its owner reads or writes it. */
+export interface VaultDoc extends VaultKeys {
+  version: 1;
+  entries: VaultEntry[];
+  /** Set when passwords were moved here from users/{uid}; cleared when the notice is dismissed. */
+  legacyNotice?: true;
 }
 
 /** families/{familyId} */
