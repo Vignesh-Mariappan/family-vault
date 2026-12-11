@@ -16,6 +16,29 @@ describe("Categories page", () => {
     expect(await screen.findByRole("button", { name: "Add Category" })).toBeInTheDocument();
   });
 
+  it("another member's categories are read-only: no add, edit or delete (Firestore rules refuse it too)", async () => {
+    seedFamily();
+    db.update("users/bob", {
+      customCategories: [{ id: "c_car", title: "Car", icon: "Car", createdAt: "2026-01-01T00:00:00.000Z" }],
+    });
+    renderApp("/categories/bob");
+    expect(await screen.findByText("Car")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add Category" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New category" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit Car" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete Car" })).not.toBeInTheDocument();
+  });
+
+  it("your own custom categories keep their edit and delete actions", async () => {
+    seedFamily();
+    db.update("users/alice", {
+      customCategories: [{ id: "c_car", title: "Car", icon: "Car", createdAt: "2026-01-01T00:00:00.000Z" }],
+    });
+    renderApp("/categories/alice");
+    expect(await screen.findByRole("button", { name: "Edit Car" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete Car" })).toBeInTheDocument();
+  });
+
   it("falls back to the member list for the name on a deep link", async () => {
     seedFamily();
     renderApp("/categories/bob");

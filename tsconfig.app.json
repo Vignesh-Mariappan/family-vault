@@ -32,5 +32,5 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src", "demo", "api"]
+  "include": ["src", "demo", "api", "rules-tests"]
 }

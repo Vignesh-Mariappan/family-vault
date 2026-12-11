@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "@/test/renderApp";
-import { seedFamily } from "@/test/fixtures";
-import { authState, db } from "@/test/fakeFirebase";
+import { BOB, seedFamily } from "@/test/fixtures";
+import { authControl, authState, db } from "@/test/fakeFirebase";
 import { inviteEmailApi } from "@/test/setup";
 
 describe("Profile", () => {
@@ -22,6 +22,16 @@ describe("Profile", () => {
     for (const email of ["alice@example.com", "bob@example.com", "carol@example.com"])
       expect(await screen.findByText(email)).toBeInTheDocument();
     expect(screen.getByText("dave@example.com")).toBeInTheDocument();
+  });
+
+  it("a Member sees pending invites but can't invite, resend or delete (Admin only)", async () => {
+    seedFamily({ signIn: false });
+    authControl.setUser(BOB);
+    renderApp("/profile");
+    expect(await screen.findByText("dave@example.com")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/add family member/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resend Invite" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete Invite" })).not.toBeInTheDocument();
   });
 
   it("removes an invite after confirmation", async () => {

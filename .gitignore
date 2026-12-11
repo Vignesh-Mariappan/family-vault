@@ -29,3 +29,6 @@ coverage
 .env.*
 !.env.example
 dist-demo
+
+# Firebase emulator logs (npm run test:rules)
+*-debug.log
