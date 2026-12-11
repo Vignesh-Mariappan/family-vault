@@ -1,4 +1,5 @@
-import { useDocSelector, userPath } from "@/hooks/useFirestoreDoc";
+import { useDocSelector } from "@/hooks/useFirestoreDoc";
+import { vaultPath, type VaultOwner } from "@/lib/vault";
 import { shallowEqual } from "@/lib/structuralSharing";
 import type { DocState } from "@/stores/docStore";
 import type { UserDoc } from "@/types";
@@ -52,9 +53,9 @@ const statsEqual = (a: VaultStats, b: VaultStats) =>
   shallowEqual(a.byCategory, b.byCategory);
 
 /**
- * Counts for one member's vault. Shares the member's live document with every
- * other reader and re-renders only when a number changes.
+ * Counts for one vault (a member's uid, or the Household's owner). Shares the
+ * live document with every other reader and re-renders only when a number changes.
  */
-export function useVaultStats(uid: string | null | undefined): VaultStats {
-  return useDocSelector(userPath(uid), selectStats, statsEqual);
+export function useVaultStats(owner: VaultOwner | null | undefined): VaultStats {
+  return useDocSelector(vaultPath(owner), selectStats, statsEqual);
 }

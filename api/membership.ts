@@ -13,13 +13,16 @@
  *  - leave            A member moves to a vault of their own, the same way.
  *                     The last Admin can't leave: they promote someone first.
  *  - delete-vault     Someone alone in their family deletes it for good: their
- *                     files, records and sign-in account.
+ *                     files, records, the Household and their sign-in account.
+ *
+ * The Household (households/{familyId}, household/{familyId}/ in Storage)
+ * belongs to the family: whoever is removed or leaves loses it.
  *
  * Every check and write happens inside one Firestore transaction, so
  * concurrent changes can't slip between the check and the write.
  *
- * After a remove or a leave, every file of everyone who was in the family
- * gets a new download token, and the saved links are rewritten
+ * After a remove or a leave, every file of everyone who was in the family,
+ * and of the family's Household, gets a new download token, and the saved links are rewritten
  * (revokeFileLinks). Download URLs carry their token and bypass security
  * rules, so without this whoever left could keep opening any file whose link
  * they had seen, and the family could keep opening theirs. Whoever left can
@@ -90,6 +93,7 @@ export type Removal =
       removed: { uid: string; email: string; name: string };
       by: { name: string };
       newFamilyId: string | null;
+      familyId: string;
       /** Everyone who was in the family, the removed member included: their file links get revoked. */
       formerMembers: string[];
     }
@@ -128,6 +132,7 @@ export async function planRemoval(tx: Tx, callerUid: string, targetUid: string, 
     ok: true,
     removed: { uid: targetUid, email: str(target, "email"), name: str(target, "nickName") || str(target, "displayName") },
     by: { name: str(caller, "displayName") || str(caller, "email") },
+    familyId,
     formerMembers: members,
     newFamilyId: hasRecord ? newFamilyId : null,
   };
@@ -182,7 +187,7 @@ export async function planPromotion(tx: Tx, callerUid: string, targetUid: string
   return { ok: true, promoted: targetUid };
 }
 
-export type Leave = { ok: true; newFamilyId: string; formerMembers: string[] } | Refusal;
+export type Leave = { ok: true; newFamilyId: string; familyId: string; formerMembers: string[] } | Refusal;
 
 /**
  * The caller leaves their family for a vault of their own, keeping what they
@@ -199,7 +204,7 @@ export async function planLeave(tx: Tx, callerUid: string, newFamilyId: string):
   tx.update(`families/${m.familyId}`, { members: m.members.filter((uid) => uid !== callerUid) });
   tx.set(`families/${newFamilyId}`, { createdBy: callerUid, members: [callerUid], invites: [] });
   tx.update(`users/${callerUid}`, { familyId: newFamilyId, role: "Admin" });
-  return { ok: true, newFamilyId, formerMembers: m.members };
+  return { ok: true, newFamilyId, familyId: m.familyId, formerMembers: m.members };
 }
 
 export type VaultDeletion = { ok: true; familyId: string } | Refusal;
@@ -216,13 +221,14 @@ export async function planVaultDeletion(tx: Tx, callerUid: string): Promise<Vaul
   return { ok: true, familyId: m.familyId };
 }
 
-/** Step 3, once the files are gone: still alone in that same family? Then the records go too. */
+/** Step 3, once the files are gone: still alone in that same family? Then the records go too, the Household's included. */
 export async function finishVaultDeletion(tx: Tx, callerUid: string, familyId: string): Promise<VaultDeletion> {
   const m = await readMembership(tx, callerUid);
   if (!m || m.familyId !== familyId) return refuse(409, "changed");
   if (m.others.length) return refuse(409, "not_alone");
   tx.delete(`users/${callerUid}`);
   tx.delete(`families/${familyId}`);
+  tx.delete(`households/${familyId}`);
   return { ok: true, familyId };
 }
 
@@ -279,36 +285,49 @@ export function rewriteUrls(documents: unknown, replacements: Map<string, string
   return changed ? out : null;
 }
 
+/** A vault whose links can be renewed: its record and its own Storage folder. */
+export interface LinkVault {
+  path: string;
+  /** With a trailing slash: only files under it are touched. */
+  folder: string;
+}
+
+/** Every vault of a family as it was: each member's, and the Household's. */
+export const familyVaults = (familyId: string, uids: string[]): LinkVault[] => [
+  ...uids.map((uid) => ({ path: `users/${uid}`, folder: `documents/${uid}/` })),
+  { path: `households/${familyId}`, folder: `household/${familyId}/` },
+];
+
 /**
- * New download tokens for every file of these users, then their saved URLs
- * rewritten (one transaction per user, so a concurrent edit isn't lost). Only
- * files under documents/{uid}/ in the configured bucket are touched. Returns
- * whether every link was revoked.
+ * New download tokens for every file of these vaults, then their saved URLs
+ * rewritten (one transaction per vault, so a concurrent edit isn't lost). Only
+ * files in the vault's own folder of the configured bucket are touched.
+ * Returns whether every link was revoked.
  */
-export async function revokeFileLinks(uids: string[], env: MembershipEnv, deps: MembershipDeps): Promise<boolean> {
+export async function revokeFileLinks(vaults: LinkVault[], env: MembershipEnv, deps: MembershipDeps): Promise<boolean> {
   const bucket = env.VITE_FIREBASE_STORAGE_BUCKET?.trim();
   if (!bucket) return false;
   let complete = true;
 
-  for (const uid of uids) {
+  for (const vault of vaults) {
     try {
       const replacements = new Map<string, string>();
-      const urls = await deps.transaction(env, async (tx) => fileUrls((await tx.get(`users/${uid}`))?.documents));
+      const urls = await deps.transaction(env, async (tx) => fileUrls((await tx.get(vault.path))?.documents));
       for (const url of new Set(urls)) {
         const path = storagePathFromUrl(url, bucket);
-        if (!path || !path.startsWith(`documents/${uid}/`)) continue;
+        if (!path || !path.startsWith(vault.folder)) continue;
         const token = deps.newToken();
         if (await deps.setDownloadToken(path, token, env)) replacements.set(url, downloadUrl(bucket, path, token));
       }
       if (!replacements.size) continue;
       await deps.transaction(env, async (tx) => {
-        const user = await tx.get(`users/${uid}`);
-        const documents = user && rewriteUrls(user.documents, replacements);
-        if (documents) tx.update(`users/${uid}`, { documents });
+        const record = await tx.get(vault.path);
+        const documents = record && rewriteUrls(record.documents, replacements);
+        if (documents) tx.update(vault.path, { documents });
       });
     } catch (error) {
       complete = false;
-      console.error(`membership: revoking file links of ${uid} failed`, error);
+      console.error(`membership: revoking file links of ${vault.path} failed`, error);
     }
   }
   return complete;
@@ -421,7 +440,7 @@ export async function handleMembership(request: Request, env: MembershipEnv, dep
       case "leave": {
         const result = await deps.transaction(env, (tx) => planLeave(tx, callerUid, deps.newFamilyId()));
         if (!result.ok) return json(result.status, { error: result.error });
-        return json(200, { left: true, linksRevoked: await revokeFileLinks(result.formerMembers, env, deps) });
+        return json(200, { left: true, linksRevoked: await revokeFileLinks(familyVaults(result.familyId, result.formerMembers), env, deps) });
       }
       case "delete-vault":
         return await deleteVault(callerUid, env, deps);
@@ -437,7 +456,7 @@ async function remove(callerUid: string, targetUid: string, env: MembershipEnv, 
   if (!result.ok) return json(result.status, { error: result.error });
 
   // The removal stands even if revoking links or the email fails.
-  const linksRevoked = await revokeFileLinks(result.formerMembers, env, deps);
+  const linksRevoked = await revokeFileLinks(familyVaults(result.familyId, result.formerMembers), env, deps);
 
   let emailed = false;
   const link = appUrl(env);
@@ -465,16 +484,19 @@ async function deleteVault(callerUid: string, env: MembershipEnv, deps: Membersh
   const check = await deps.transaction(env, (tx) => planVaultDeletion(tx, callerUid));
   if (!check.ok) return json(check.status, { error: check.error });
 
-  const prefix = `documents/${callerUid}/`;
-  await deps.deleteFiles(prefix, env);
+  // Their own files, and the Household's: it was a family of one.
+  const folders = [`documents/${callerUid}/`, `household/${check.familyId}/`];
+  for (const folder of folders) await deps.deleteFiles(folder, env);
 
   const done = await deps.transaction(env, (tx) => finishVaultDeletion(tx, callerUid, check.familyId));
   if (!done.ok) return json(done.status, { error: done.error });
 
-  try {
-    await deps.deleteFiles(prefix, env);
-  } catch (error) {
-    console.error("membership: second file sweep failed", error);
+  for (const folder of folders) {
+    try {
+      await deps.deleteFiles(folder, env);
+    } catch (error) {
+      console.error("membership: second file sweep failed", error);
+    }
   }
   let accountDeleted = true;
   try {

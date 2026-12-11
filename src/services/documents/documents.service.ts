@@ -1,12 +1,15 @@
 /**
- * Document operations on users/{uid}.documents.<category>: upload, edit and
- * delete. Each is all-or-nothing: Storage and Firestore never disagree in a
+ * Document operations on a vault's documents.<category> (a member's
+ * users/{uid} or the family's households/{familyId}, see lib/vault.ts):
+ * upload, edit and delete. Each is all-or-nothing: Storage and Firestore never disagree in a
  * way the user can see (see storageCleanup.ts for leftovers).
  */
-import { arrayUnion, doc, getDoc, runTransaction, updateDoc } from "firebase/firestore";
+import { arrayUnion, getDoc, runTransaction, updateDoc } from "firebase/firestore";
 import { v4 as uuidv4 } from "uuid";
 import { db } from "@/lib/firebase";
+import { vaultStorageRoot, type VaultOwner } from "@/lib/vault";
 import type { StoredDocument, StoredFile } from "@/types";
+import { ensureVault, vaultRef } from "../vault";
 import { getActiveEdit, setActiveEdit } from "./activeEdit";
 import { trackUpload, uniqueName, uploadFiles, type UploadOptions, type UploadResult, type UploadSource } from "./fileUpload";
 import { cleanUpOrphans, deletePaths, queueForCleanup, retryPendingCleanup } from "./storageCleanup";
@@ -17,7 +20,7 @@ export { retryPendingCleanup } from "./storageCleanup";
 export type { StoredDocument, StoredFile } from "@/types";
 
 export const uploadDocument = (
-  userId: string,
+  userId: VaultOwner,
   category: string, // Categories value or a custom category id
   title: string,
   files: UploadSource[],
@@ -25,7 +28,7 @@ export const uploadDocument = (
 ) => trackUpload(() => uploadDocumentNow(userId, category, title, files, options));
 
 const uploadDocumentNow = async (
-  userId: string,
+  userId: VaultOwner,
   category: string,
   title: string,
   files: UploadSource[],
@@ -40,13 +43,14 @@ const uploadDocumentNow = async (
   const uploadedPaths: string[] = [];
 
   try {
+    await ensureVault(userId);
     const { uploadedFiles, bytesSaved } = await uploadFiles(
-      `documents/${userId}/${category}/${documentId}`,
+      `${vaultStorageRoot(userId)}/${category}/${documentId}`,
       files,
       { compress, takenNames: new Set(), uploadedPaths, onProgress }
     );
 
-    await updateDoc(doc(db, "users", userId), {
+    await updateDoc(vaultRef(userId), {
       [`documents.${category}`]: arrayUnion({
         id: documentId,
         title,
@@ -93,7 +97,7 @@ export const EDIT_IN_PROGRESS_MESSAGE =
  * Removed files are deleted from Storage only after the change is saved.
  */
 export const updateDocument = (
-  userId: string,
+  userId: VaultOwner,
   category: string,
   documentId: string,
   edit: DocumentEdit,
@@ -108,7 +112,7 @@ export const updateDocument = (
 };
 
 const updateDocumentNow = async (
-  userId: string,
+  userId: VaultOwner,
   category: string,
   documentId: string,
   { title: rawTitle, removeUrls, newFiles }: DocumentEdit,
@@ -118,7 +122,7 @@ const updateDocumentNow = async (
   if (!title) throw new Error("Enter a document title.");
   void retryPendingCleanup();
 
-  const userRef = doc(db, "users", userId);
+  const userRef = vaultRef(userId);
   const findDocument = (data: { documents?: Record<string, StoredDocument[]> } | undefined) => {
     const list = data?.documents?.[category] ?? [];
     const index = list.findIndex((d) => d.id === documentId);
@@ -145,7 +149,7 @@ const updateDocumentNow = async (
       const { current } = findDocument(snap.data());
       const kept = keptFiles(current);
       ({ uploadedFiles, bytesSaved } = await uploadFiles(
-        `documents/${userId}/${category}/${documentId}`,
+        `${vaultStorageRoot(userId)}/${category}/${documentId}`,
         newFiles,
         {
           compress,
@@ -198,9 +202,9 @@ const updateDocumentNow = async (
  * change to another document isn't overwritten), then its Storage files.
  * Files that can't be deleted yet are retried later.
  */
-export const deleteDocument = async (userId: string, category: string, documentId: string) => {
+export const deleteDocument = async (userId: VaultOwner, category: string, documentId: string) => {
   if (getActiveEdit() === documentId) throw new Error("This document is being updated. Try again when it has finished.");
-  const userRef = doc(db, "users", userId);
+  const userRef = vaultRef(userId);
   const removed = await runTransaction(db, async (tx) => {
     const snap = await tx.get(userRef);
     if (!snap.exists()) throw new Error("User not found.");

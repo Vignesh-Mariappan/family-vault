@@ -43,3 +43,15 @@ export const seedFamily = ({ signIn = true, invites = ["dave@example.com"] }: { 
   db.set("users/carol", { email: CAROL.email, displayName: CAROL.displayName, nickName: "", role: "Member", familyId: FAMILY_ID });
   if (signIn) authControl.setUser(ALICE);
 };
+
+/** The family's Household with one shared document (Home → "Boiler warranty") and one login. */
+export const seedHousehold = () => {
+  const path = `household/${FAMILY_ID}/HOME/h1/boiler.pdf`;
+  storageControl.objects.set(path, { size: 2000, type: "application/pdf" });
+  db.set(`households/${FAMILY_ID}`, {
+    documents: {
+      HOME: [{ id: "h1", title: "Boiler warranty", uploadedAt: "2026-01-15T10:00:00.000Z", files: [{ name: "boiler.pdf", url: fakeUrl(path), type: "application/pdf", size: 2000 }] }],
+    },
+    passwords: [],
+  });
+};

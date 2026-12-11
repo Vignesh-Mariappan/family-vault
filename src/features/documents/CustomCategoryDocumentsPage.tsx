@@ -1,8 +1,10 @@
 import { useCallback } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { useRouteVault } from "@/hooks/useRouteVault";
+import { vaultPath } from "@/lib/vault";
 import { ChevronLeft, FolderX } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useDocSelector, userPath } from "@/hooks/useFirestoreDoc";
+import { useDocSelector } from "@/hooks/useFirestoreDoc";
 import type { CustomCategory, UserDoc } from "@/types";
 import CategoryDocumentsPage from "./CategoryDocumentsPage";
 import DocumentsPageSkeleton from "./DocumentsPageSkeleton";
@@ -11,10 +13,11 @@ type Lookup = { loading: boolean; category: CustomCategory | undefined };
 
 /** /categories/:memberid/custom/:categoryId */
 export default function CustomCategoryDocumentsPage() {
-  const { memberid, categoryId } = useParams<{ memberid: string; categoryId: string }>();
+  const { categoryId } = useParams<{ categoryId: string }>();
+  const { routeId: memberid, owner } = useRouteVault();
   const navigate = useNavigate();
-  const { loading, category } = useDocSelector<UserDoc, Lookup>(
-    userPath(memberid),
+  const { loading: lookupLoading, category } = useDocSelector<UserDoc, Lookup>(
+    vaultPath(owner),
     useCallback(
       (s) => ({ loading: s.status === "loading", category: s.data?.customCategories?.find((c) => c.id === categoryId) }),
       [categoryId]
@@ -22,7 +25,7 @@ export default function CustomCategoryDocumentsPage() {
     (a, b) => a.loading === b.loading && a.category === b.category
   );
 
-  if (loading) return <DocumentsPageSkeleton />;
+  if (lookupLoading || !owner) return <DocumentsPageSkeleton />;
 
   if (!category) {
     return (

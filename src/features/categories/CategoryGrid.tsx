@@ -1,13 +1,14 @@
 import { useCallback, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ArrowUpRight, Plus } from "lucide-react";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { BUILT_IN_CATEGORIES } from "@/config/categories";
-import { useAuthUser } from "@/hooks/useAuth";
-import { useDocSelector, userPath } from "@/hooks/useFirestoreDoc";
+import { useDocSelector } from "@/hooks/useFirestoreDoc";
+import { useRouteVault } from "@/hooks/useRouteVault";
 import { useVaultStats } from "@/hooks/useVaultStats";
 import { shallowEqual } from "@/lib/structuralSharing";
+import { vaultPath } from "@/lib/vault";
 import type { CustomCategory, UserDoc } from "@/types";
 import { CategoryDrawer } from "./CategoryDrawer";
 import CustomCategoryCard from "./CustomCategoryCard";
@@ -44,21 +45,21 @@ const selectGridData = (state: { status: string; data: UserDoc | null }): GridDa
 const gridDataEqual = (a: GridData, b: GridData) =>
   a.loading === b.loading && a.customCategories === b.customCategories && shallowEqual(a.documentCounts, b.documentCounts);
 
-/** The built-in and custom category cards of one member, with search and Add/Edit drawers. */
+/** The built-in and custom category cards of one vault, with search and Add/Edit drawers. */
 export default function CategoryGrid() {
-  const { memberid } = useParams<{ memberid: string }>();
+  // memberid: the URL part, for links. owner: whose record to read and write.
+  const { routeId: memberid, owner, canModify: mayModify } = useRouteVault();
   const navigate = useNavigate();
-  // Only the owner changes their categories (Firestore rules enforce it too).
-  const uid = useAuthUser()?.uid;
-  const canModify = !!memberid && uid === memberid;
+  // Only the owner changes their categories; anyone in the family changes the Household's (rules enforce it too).
+  const canModify = mayModify && !!owner;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [newCategoryTitle, setNewCategoryTitle] = useState("");
   const [editOpen, setEditOpen] = useState(false);
   const [editing, setEditing] = useState<CustomCategory | null>(null);
   const [search, setSearch] = useState("");
-  // Custom categories belong to this member only (users/{memberid}.customCategories)
-  const { loading, customCategories, documentCounts } = useDocSelector(userPath(memberid), selectGridData, gridDataEqual);
-  const counts = useVaultStats(memberid).byCategory;
+  // Custom categories belong to this vault only (its customCategories)
+  const { loading, customCategories, documentCounts } = useDocSelector(vaultPath(owner), selectGridData, gridDataEqual);
+  const counts = useVaultStats(owner).byCategory;
 
   const query = normalize(search);
   const visibleDefaults = useMemo(
@@ -69,7 +70,7 @@ export default function CategoryGrid() {
     () => (query ? customCategories.filter((c) => normalize(c.title).includes(query)) : customCategories),
     [query, customCategories]
   );
-  const ready = !!memberid && !loading;
+  const ready = !!owner && !loading;
   const noMatches = ready && !!query && visibleDefaults.length === 0 && visibleCustom.length === 0;
 
   const openAddDrawer = (title = "") => {
@@ -127,7 +128,7 @@ export default function CategoryGrid() {
             <CustomCategoryCard
               key={category.id}
               category={category}
-              userId={memberid}
+              userId={owner!}
               documentCount={documentCounts[category.id] ?? 0}
               className={TILE_CLASS}
               onOpen={openCategory}
@@ -166,7 +167,7 @@ export default function CategoryGrid() {
         <CategoryDrawer
           open={drawerOpen}
           onClose={() => setDrawerOpen(false)}
-          userId={memberid!}
+          userId={owner!}
           existingCategories={customCategories}
           initialTitle={newCategoryTitle}
         />
@@ -177,7 +178,7 @@ export default function CategoryGrid() {
           key={`${editing.id}:${editing.updatedAt ?? editing.createdAt}`}
           open={editOpen}
           onClose={() => setEditOpen(false)}
-          userId={memberid!}
+          userId={owner!}
           existingCategories={customCategories}
           category={editing}
         />

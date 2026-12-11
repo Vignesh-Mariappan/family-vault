@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "@/test/renderApp";
-import { BOB, seedFamily } from "@/test/fixtures";
+import { BOB, seedFamily, seedHousehold } from "@/test/fixtures";
 import { authControl, authState, db, runFakeTransaction, storageControl } from "@/test/fakeFirebase";
 import { inviteEmailApi } from "@/test/setup";
 import { membershipApi } from "@/test/fakeMembershipApi";
@@ -277,6 +277,21 @@ describe("Leaving the family", () => {
     expect(screen.queryByText(/no longer part of that family/i)).not.toBeInTheDocument();
   });
 
+  it("the Household stays with the family when a member leaves", async () => {
+    seedFamily({ signIn: false });
+    seedHousehold();
+    authControl.setUser(BOB);
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Leave family" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Leave the family" });
+    expect(dialog).toHaveTextContent("the Household stays with the family");
+    await user.click(within(dialog).getByRole("button", { name: "Leave" }));
+    expect(await screen.findByText(/you left the family/i)).toBeInTheDocument();
+    expect(db.get("households/fam1")!.documents.HOME).toHaveLength(1);
+    expect(db.get(`households/${db.get("users/bob")!.familyId}`)).toBeUndefined();
+  });
+
   it("the only Admin can't leave until someone else is an Admin", async () => {
     seedFamily();
     renderApp("/profile");
@@ -340,6 +355,21 @@ describe("Deleting a vault", () => {
     expect([...storageControl.objects.keys()].filter((p) => p.startsWith("documents/alice/"))).toEqual([]);
     // Nobody else's files are touched.
     expect(storageControl.objects.has("documents/bob/HEALTH/b1/b1.pdf")).toBe(true);
+  });
+
+  it("takes the Household with it, and says so", async () => {
+    seedAlone();
+    seedHousehold();
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Delete vault" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete your vault for good?" });
+    await waitFor(() => expect(dialog).toHaveTextContent("Your 2 documents and the Household's 1 document will be deleted"));
+    await user.type(within(dialog).getByLabelText(/type delete to confirm/i), "DELETE");
+    await user.click(within(dialog).getByRole("button", { name: "Delete forever" }));
+    expect(await screen.findByRole("button", { name: /unlock your vault/i })).toBeInTheDocument();
+    expect(db.get("households/fam1")).toBeUndefined();
+    expect(storageControl.objects.has("household/fam1/HOME/h1/boiler.pdf")).toBe(false);
   });
 
   it("isn't offered while others are in the family", async () => {

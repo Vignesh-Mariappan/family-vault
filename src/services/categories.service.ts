@@ -1,10 +1,12 @@
-import { deleteField, doc, getDoc, runTransaction } from "firebase/firestore";
+import { deleteField, getDoc, runTransaction } from "firebase/firestore";
 import { deleteObject, ref } from "firebase/storage";
 import { v4 as uuidv4 } from "uuid";
 import { CATEGORY_ICONS } from "@/config/categoryIcons";
 import { db } from "@/lib/firebase";
 import { storage } from "@/lib/firebaseStorage";
+import type { VaultOwner } from "@/lib/vault";
 import type { CustomCategory, StoredDocument } from "@/types";
+import { ensureVault, vaultRef } from "./vault";
 import { normalizeCategoryTitle, validateCategoryTitle } from "./categoryRules";
 
 export { CATEGORY_TITLE_MAX_LENGTH, normalizeCategoryTitle, validateCategoryTitle } from "./categoryRules";
@@ -17,14 +19,15 @@ export { CATEGORY_TITLE_MAX_LENGTH, normalizeCategoryTitle, validateCategoryTitl
  * Runs in a transaction so two tabs can't create the same title at once.
  */
 export const addCustomCategory = async (
-  userId: string,
+  userId: VaultOwner,
   rawTitle: string,
   icon: string
 ): Promise<CustomCategory> => {
   if (!userId) throw new Error("No user selected.");
   if (!CATEGORY_ICONS[icon]) throw new Error("Choose an icon.");
   const title = normalizeCategoryTitle(rawTitle);
-  const userRef = doc(db, "users", userId);
+  await ensureVault(userId);
+  const userRef = vaultRef(userId);
 
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(userRef);
@@ -49,14 +52,14 @@ export const addCustomCategory = async (
  * documents key and Storage folder) never changes, so its files stay put.
  */
 export const updateCustomCategory = async (
-  userId: string,
+  userId: VaultOwner,
   categoryId: string,
   rawTitle: string,
   icon: string
 ): Promise<CustomCategory> => {
   if (!CATEGORY_ICONS[icon]) throw new Error("Choose an icon.");
   const title = normalizeCategoryTitle(rawTitle);
-  const userRef = doc(db, "users", userId);
+  const userRef = vaultRef(userId);
 
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(userRef);
@@ -101,8 +104,8 @@ const deleteFiles = async (urls: string[]): Promise<string[]> => {
  * category and its documents.<id> entry removed, in a transaction. Files from
  * an upload that landed in between are cleaned up afterwards.
  */
-export const deleteCustomCategory = async (userId: string, categoryId: string): Promise<void> => {
-  const userRef = doc(db, "users", userId);
+export const deleteCustomCategory = async (userId: VaultOwner, categoryId: string): Promise<void> => {
+  const userRef = vaultRef(userId);
   const snap = await getDoc(userRef);
   if (!snap.exists()) throw new Error("User not found.");
   const data = snap.data();

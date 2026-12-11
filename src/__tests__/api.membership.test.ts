@@ -55,6 +55,8 @@ const seed = (): Docs => ({
     documents: { PERSONAL: [{ id: "z1", title: "Z", files: [file("documents/zed/PERSONAL/z1/z.pdf")] }] },
   },
   "families/raman": { createdBy: "maya", members: ["maya", "arjun", "leela", "ghost"], invites: ["dave@example.com"] },
+  "households/raman": { documents: { HOME: [{ id: "h1", title: "Boiler", files: [file("household/raman/HOME/h1/boiler.pdf")] }] } },
+  "households/other": { documents: { HOME: [{ id: "o1", title: "Lease", files: [file("household/other/HOME/o1/lease.pdf")] }] } },
   "families/other": { createdBy: "zed", members: ["zed"], invites: [] },
 });
 
@@ -256,6 +258,8 @@ describe("revoking old file links on removal", () => {
     // The removed member's files (the family had their links) and the family's (the member had theirs).
     for (const path of ["documents/maya/HOME/m1/deed.pdf", "documents/maya/HOME/m1/map.jpg", "documents/arjun/PERSONAL/d1/passport.pdf"])
       expect(tokens.get(path)).toMatch(/^new\d+$/);
+    // The Household's too: the removed member had its links, and it stays with the family.
+    expect(tokens.get("household/raman/HOME/h1/boiler.pdf")).toMatch(/^new\d+$/);
     for (const uid of ["maya", "arjun"]) {
       for (const url of urlsOf(docs, uid)) {
         const path = storagePathFromUrl(url, BUCKET)!;
@@ -275,6 +279,31 @@ describe("revoking old file links on removal", () => {
     await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
     expect(tokens.get("documents/zed/PERSONAL/z1/z.pdf")).toBe("old");
     expect(urlsOf(docs, "zed")[0]).toContain("token=old");
+    expect(tokens.get("household/other/HOME/o1/lease.pdf")).toBe("old");
+    expect(JSON.stringify(docs["households/other"])).toContain("token=old");
+  });
+
+  it("a Household link into someone's own folder is left alone (only the Household's folder counts)", async () => {
+    const docs = seed();
+    docs["households/raman"] = { documents: { HOME: [{ id: "x", title: "X", files: [file("documents/zed/PERSONAL/z1/z.pdf")] }] } };
+    const { deps, tokens } = makeDeps(docs);
+    await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
+    expect(tokens.get("documents/zed/PERSONAL/z1/z.pdf")).toBe("old");
+  });
+
+  it("renews the Household's saved links, and a family without a Household is fine", async () => {
+    const { deps, docs, tokens } = makeDeps();
+    await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
+    const saved = JSON.stringify(docs["households/raman"]);
+    expect(saved).not.toContain("token=old");
+    expect(saved).toContain(`token=${tokens.get("household/raman/HOME/h1/boiler.pdf")}`);
+
+    const bare = seed();
+    delete bare["households/raman"];
+    const second = makeDeps(bare);
+    const res = await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, second.deps);
+    expect(await res.json()).toMatchObject({ linksRevoked: true });
+    expect(second.docs["households/raman"]).toBeUndefined();
   });
 
   it("never touches a file outside the user's own folder or bucket", async () => {
@@ -415,6 +444,9 @@ describe("leave", () => {
     expect(docs["families/fam_new"]).toEqual({ createdBy: "arjun", members: ["arjun"], invites: [] });
     expect(docs["users/arjun"]).toMatchObject({ familyId: "fam_new", role: "Admin" });
     expect(urlsOf(docs, "arjun")).toContain("passport.pdf");
+    // The Household stays with the family, with new links the leaver never sees.
+    expect(tokens.get("household/raman/HOME/h1/boiler.pdf")).not.toBe("old");
+    expect(JSON.stringify(docs["households/raman"])).toContain("boiler.pdf");
     // Old tokens are gone for the leaver's and the family's files; other families are untouched.
     expect(tokens.get("documents/arjun/PERSONAL/d1/passport.pdf")).not.toBe("old");
     expect(tokens.get("documents/maya/HOME/m1/deed.pdf")).not.toBe("old");
@@ -484,11 +516,19 @@ describe("delete-vault", () => {
     expect(await res.json()).toEqual({ deleted: true, accountDeleted: true });
     expect(docs["users/zed"]).toBeUndefined();
     expect(docs["families/other"]).toBeUndefined();
-    expect([...tokens.keys()].filter((p) => p.startsWith("documents/zed/"))).toEqual([]);
+    expect(docs["households/other"]).toBeUndefined();
+    expect([...tokens.keys()].filter((p) => p.startsWith("documents/zed/") || p.startsWith("household/other/"))).toEqual([]);
     expect(tokens.has("documents/maya/HOME/m1/deed.pdf")).toBe(true);
+    expect(tokens.has("household/raman/HOME/h1/boiler.pdf")).toBe(true);
+    expect(docs["households/raman"]).toBeDefined();
     expect(deletedAccounts).toEqual(["zed"]);
     // Files before records, and once more after (an upload that raced in).
-    expect(vi.mocked(deps.deleteFiles).mock.calls.map((c) => c[0])).toEqual(["documents/zed/", "documents/zed/"]);
+    expect(vi.mocked(deps.deleteFiles).mock.calls.map((c) => c[0])).toEqual([
+      "documents/zed/",
+      "household/other/",
+      "documents/zed/",
+      "household/other/",
+    ]);
   });
 
   it("clears pending invites before deleting files, so nobody can join meanwhile", async () => {
@@ -577,7 +617,7 @@ describe("delete-vault", () => {
     const second = recordingTx(seed());
     expect(await finishVaultDeletion(second.tx, "zed", "other")).toEqual({ ok: true, familyId: "other" });
     expect(second.readsComeFirst()).toBe(true);
-    expect(second.order.filter((o) => o.startsWith("delete"))).toEqual(["delete users/zed", "delete families/other"]);
+    expect(second.order.filter((o) => o.startsWith("delete"))).toEqual(["delete users/zed", "delete families/other", "delete households/other"]);
   });
 
   it("the second step refuses if the caller's family changed in between", async () => {

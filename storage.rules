@@ -4,7 +4,8 @@ rules_version = '2';
 // (paste this file), or `npx firebase deploy --only storage`.
 // Tested in rules-tests/ against the emulator: `npm run test:rules`.
 //
-// Files live at documents/{ownerUid}/... (services/documents/fileUpload.ts).
+// Files live at documents/{ownerUid}/... (a member's) and household/{familyId}/...
+// (the family's shared vault), see src/lib/vault.ts.
 // Note: a download URL with a token (getDownloadURL) is not checked against
 // these rules. These rules govern SDK reads, uploads and deletes.
 service firebase.storage {
@@ -23,6 +24,19 @@ service firebase.storage {
       // Only the owner uploads or deletes their files; uploads up to 100 MB.
       allow create, update: if signedIn() && request.auth.uid == owner && request.resource.size < 100 * 1024 * 1024;
       allow delete: if signedIn() && request.auth.uid == owner;
+    }
+
+    match /household/{familyId}/{allPaths=**} {
+      // Anyone in that family (both records agree, as in firestore.rules) reads,
+      // uploads and deletes; uploads up to 100 MB.
+      function inFamily() {
+        return signedIn()
+          && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+          && profile(request.auth.uid).familyId == familyId
+          && request.auth.uid in firestore.get(/databases/(default)/documents/families/$(familyId)).data.members;
+      }
+      allow read, delete: if inFamily();
+      allow create, update: if inFamily() && request.resource.size < 100 * 1024 * 1024;
     }
 
     // Anything else: no access.

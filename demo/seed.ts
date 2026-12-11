@@ -17,8 +17,10 @@ const users: (FakeUser & { nickName: string; role: "Admin" | "Member" })[] = [
 ];
 
 let n = 0;
+/** A member's Storage folder, or the Household's for "household". */
+const root = (owner: string) => (owner === "household" ? `household/${FAMILY}` : `documents/${owner}`);
 const file = (uid: string, category: string, docId: string, name: string, size: number) => {
-  const path = `documents/${uid}/${category}/${docId}/${name}`;
+  const path = `${root(uid)}/${category}/${docId}/${name}`;
   const type = name.endsWith(".pdf") ? "application/pdf" : "image/jpeg";
   storageControl.objects.set(path, { size, type });
   return { name, url: fakeUrl(path), type, size };
@@ -117,6 +119,22 @@ export function seedDemo() {
     role: "Member",
     familyId: FAMILY,
     documents: { EDUCATIONAL: [doc("kabir", "EDUCATIONAL", "Grade 10 marksheet", [["marks.pdf", 500_000]], 400)] },
+  });
+
+  // The family's shared vault: anyone in the family adds to it and changes it.
+  db.set(`households/${FAMILY}`, {
+    customCategories: [{ id: "c_utilities", title: "Utilities", icon: "Receipt", createdAt: now.toISOString() }],
+    documents: {
+      HOME: [
+        doc("household", "HOME", "House deed", [["deed.pdf", 2.4 * MB]], 700),
+        doc("household", "HOME", "Home insurance", [["policy.pdf", 900_000]], 45),
+      ],
+      c_utilities: [doc("household", "c_utilities", "Electricity bill (Nov)", [["eb-nov.pdf", 180_000]], 8)],
+    },
+    passwords: [
+      password("h1", "Home Wi-Fi", "Raman_5G", "sunflower-terrace-42", "Router is behind the TV"),
+      password("h2", "netflix.com", "family@example.com", "Popcorn!2026", "Family plan, 4 screens"),
+    ],
   });
 
   authState.popupUser = users[0];

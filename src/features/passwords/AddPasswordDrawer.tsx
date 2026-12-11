@@ -16,13 +16,13 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Plus, Eye, EyeOff, Save, X } from "lucide-react"
 import { toast } from "sonner"
-import { useAuthUser } from "@/hooks/useAuth"
 import { addPassword, type PasswordInput } from "@/services/passwords.service"
+import type { VaultOwner } from "@/lib/vault"
 
 const EMPTY_FORM: PasswordInput = { website: "", username: "", password: "", notes: "" }
 
-export default function AddPasswordDrawer() {
-  const loggedInUser = useAuthUser()
+/** Adds a login to `owner`'s vault: the signed-in user's own, or the Household. */
+export default function AddPasswordDrawer({ owner }: { owner: VaultOwner }) {
   const [open, setOpen] = useState<boolean>(false)
   const [form, setForm] = useState<PasswordInput>(EMPTY_FORM)
   const [showPassword, setShowPassword] = useState<boolean>(false)
@@ -39,14 +39,9 @@ export default function AddPasswordDrawer() {
   }
 
   const handleSubmit = async (): Promise<void> => {
-    if (!loggedInUser) {
-      toast.error("You must be logged in to save a password.")
-      return
-    }
-
     setSaving(true)
     try {
-      await addPassword(loggedInUser.uid, form)
+      await addPassword(owner, form)
       toast.success("Password saved successfully!")
       resetForm()
       setOpen(false)

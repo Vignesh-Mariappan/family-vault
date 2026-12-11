@@ -3,9 +3,9 @@ import { ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { useAuthUser } from "@/hooks/useAuth";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/utils";
+import type { VaultOwner } from "@/lib/vault";
 import { deletePassword } from "@/services/passwords.service";
 import type { PasswordType } from "@/types";
 import PasswordDetails from "./PasswordDetails";
@@ -14,8 +14,8 @@ import { SiteMonogram } from "./siteMonogram";
 /** Below Tailwind's sm breakpoint the details open in a dialog. */
 const PHONE_QUERY = "(max-width: 639px)";
 
-export default function PasswordList({ passwords }: { passwords: PasswordType[] }) {
-  const uid = useAuthUser()?.uid;
+/** `owner`: the vault the entries are in; null when the viewer can't change it (no Delete). */
+export default function PasswordList({ passwords, owner }: { passwords: PasswordType[]; owner: VaultOwner | null }) {
   const isMobile = useMediaQuery(PHONE_QUERY);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -29,16 +29,16 @@ export default function PasswordList({ passwords }: { passwords: PasswordType[] 
 
   const handleDelete = useCallback(
     async (password: PasswordType) => {
-      if (!uid) return;
+      if (!owner) return;
       try {
-        await deletePassword(uid, password.id);
+        await deletePassword(owner, password.id);
         toast.success("Deleted password from the vault successfully!");
       } catch (error) {
         console.error("Error deleting password:", error);
         toast.error("Error deleting password from the vault");
       }
     },
-    [uid]
+    [owner]
   );
 
   return (
@@ -75,7 +75,7 @@ export default function PasswordList({ passwords }: { passwords: PasswordType[] 
       {!isMobile && (
         <div className="sticky top-20 sm:col-span-3">
           {selected ? (
-            <PasswordDetails key={selected.id} password={selected} compact={false} onDelete={handleDelete} />
+            <PasswordDetails key={selected.id} password={selected} compact={false} onDelete={owner ? handleDelete : undefined} />
           ) : (
             <Card className="h-full flex items-center justify-center p-8">
               <p className="text-muted-foreground">Select a password to view details</p>
@@ -88,7 +88,7 @@ export default function PasswordList({ passwords }: { passwords: PasswordType[] 
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogContent className="p-0 overflow-hidden" aria-describedby={undefined}>
             <DialogTitle className="sr-only">{selected.website}</DialogTitle>
-            <PasswordDetails key={selected.id} password={selected} compact onDelete={handleDelete} />
+            <PasswordDetails key={selected.id} password={selected} compact onDelete={owner ? handleDelete : undefined} />
           </DialogContent>
         </Dialog>
       )}

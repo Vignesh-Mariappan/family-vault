@@ -157,7 +157,10 @@ const applyDelete = (path: string) => {
 
 export const firestore = {
   getFirestore: () => ({ type: "firestore" }),
-  doc: (_db: unknown, collection: string, id: string): DocRef => ({ type: "document", path: `${collection}/${id}`, id }),
+  doc: (_db: unknown, ...segments: string[]): DocRef => {
+    const path = segments.join("/");
+    return { type: "document", path, id: path.split("/").pop()! };
+  },
   collection: (_db: unknown, path: string): CollRef => ({ type: "collection", path }),
   where: (field: string, op: string, value: unknown) => ({ field, op, value }),
   query: (coll: CollRef, ...filters: QueryRef["filters"]): QueryRef => ({ type: "query", collection: coll.path, filters }),

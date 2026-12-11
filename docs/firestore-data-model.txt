@@ -43,8 +43,20 @@ families/
   # member, or leaving, takes them out of members, creates families/<new>
   # { createdBy, members: [them] } and sets their users/{uid} familyId to it
   # with role "Admin". Their documents, passwords and Storage files don't
-  # move. Deleting a vault (only when alone) deletes users/{uid}, the family
-  # and documents/{uid}/ in Storage.
+  # move. Deleting a vault (only when alone) deletes users/{uid}, the family,
+  # its Household and documents/{uid}/ and household/{familyId}/ in Storage.
+
+households/
+  family123/                        # same id as the family: its shared vault (src/lib/vault.ts)
+    customCategories: [ ... ]       # same shapes as on users/{uid}
+    documents: { categoryKey: [ DocEntry ] }
+    passwords: [ ... ]
+  # Any member of the family reads and writes it (content fields only, firestore.rules).
+  # Created by the first write (services/vault.ts ensureVault). Stays with the family:
+  # a member who is removed or leaves loses it; its file links are renewed then.
+
+Firebase Storage path for a Household file:
+  household/{familyId}/{categoryKey}/{documentId}/{fileName}
   documents/
     doc123/
       title: "Passport.pdf"

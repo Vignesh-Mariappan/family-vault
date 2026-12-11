@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, FileText, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { SearchInput } from "@/components/SearchInput";
@@ -9,9 +8,9 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { hueForCategory } from "@/config/categories";
 import { formatBytes, pluralize } from "@/lib/format";
 import { useActiveDocumentEdit } from "@/hooks/useActiveDocumentEdit";
-import { useAuthUser } from "@/hooks/useAuth";
-import { useMemberName } from "@/hooks/useFamily";
-import { useDocSelector, userPath } from "@/hooks/useFirestoreDoc";
+import { useDocSelector } from "@/hooks/useFirestoreDoc";
+import { useRouteVault } from "@/hooks/useRouteVault";
+import { vaultPath } from "@/lib/vault";
 import { usePagination } from "@/hooks/usePagination";
 import { getActiveEdit } from "@/services/documents/activeEdit";
 import { EDIT_IN_PROGRESS_MESSAGE, type DocumentEdit } from "@/services/documents/documents.service";
@@ -43,25 +42,24 @@ interface CategoryDocumentsPageProps {
 const byTitle = (a: StoredDocument, b: StoredDocument) => (a.title || "").localeCompare(b.title || "");
 
 export default function CategoryDocumentsPage({ category, title, emptyStateLabel }: CategoryDocumentsPageProps) {
-  const { memberid } = useParams<{ memberid: string }>();
-  const userDisplayName = useMemberName(memberid);
+  const { owner, name: userDisplayName, canModify: mayModify } = useRouteVault();
   // Only this category's list: changes elsewhere in the record (passwords,
   // other categories, nickname) don't re-render the page.
-  const { docs, loading } = useDocSelector(
-    userPath(memberid),
+  const { docs, loading: docsLoading } = useDocSelector(
+    vaultPath(owner),
     useCallback(
       (s: { status: string; data: UserDoc | null }) => ({ docs: s.data?.documents?.[category] ?? EMPTY, loading: s.status === "loading" }),
       [category]
     ),
     (a, b) => a.docs === b.docs && a.loading === b.loading
   );
+  const loading = docsLoading || !owner; // the Household's owner needs the family id first
   const activeEditId = useActiveDocumentEdit();
-  // Only the owner may change their documents: Firestore rules let a user
-  // write their own record only, so for anyone else (Admins included)
-  // Upload, Edit and Delete would just fail. Viewing and downloading stay.
-  const uid = useAuthUser()?.uid;
-  const canModify = !!uid && !!memberid && uid === memberid;
-  const { upload, edit, remove } = useDocumentMutations(memberid, category);
+  // Only the owner may change their documents, and anyone in the family the
+  // Household's: the rules refuse the rest, so for anyone else (Admins
+  // included) Upload, Edit and Delete would just fail. Viewing and downloading stay.
+  const canModify = mayModify && !!owner;
+  const { upload, edit, remove } = useDocumentMutations(owner ?? undefined, category);
 
   const [viewMode, setViewMode] = useState<DocumentViewMode>(readDocumentViewMode);
   const handleViewModeChange = useCallback((mode: DocumentViewMode) => {

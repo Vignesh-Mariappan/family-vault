@@ -1,0 +1,63 @@
+import { memo } from "react";
+import { Link } from "react-router-dom";
+import { ArrowUpRight, House, KeyRound } from "lucide-react";
+import { useFamilyId } from "@/hooks/useFamily";
+import { useVaultStats } from "@/hooks/useVaultStats";
+import { pluralize } from "@/lib/format";
+import { HOUSEHOLD_ROUTE_ID, householdOwner } from "@/lib/vault";
+
+/** The Household's hue: warm, and outside MEMBER_HUES so it never matches a member's card. */
+export const HOUSEHOLD_HUE = 292;
+
+/** The family's shared vault: documents and logins anyone in the family can add to and change. */
+function HouseholdCard() {
+  const { familyId } = useFamilyId();
+  const stats = useVaultStats(familyId ? householdOwner(familyId) : null);
+
+  return (
+    <article
+      style={{ "--hue": HOUSEHOLD_HUE } as React.CSSProperties}
+      aria-label="Household"
+      className="hue-tile group relative flex flex-col gap-5 overflow-hidden rounded-[1.75rem] p-5 animate-rise"
+    >
+      <div className="flex items-start gap-4">
+        <span className="hue-chip grid h-14 w-14 shrink-0 place-items-center rounded-2xl">
+          <House className="h-6 w-6" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate font-display text-lg font-semibold tracking-tight">Household</h3>
+          <p className="text-xs text-muted-foreground">Shared by everyone in the family</p>
+          <p className="kicker mt-1.5 hue-ink">Anyone can edit</p>
+        </div>
+        <div className="text-right">
+          <p className="figure text-2xl font-semibold leading-none">{stats.documents}</p>
+          <p className="kicker mt-1">{stats.documents === 1 ? "doc" : "docs"}</p>
+        </div>
+      </div>
+
+      <div className="flex gap-2">
+        <Link
+          to={`/categories/${HOUSEHOLD_ROUTE_ID}/`}
+          aria-label="Household documents"
+          className="group/link flex h-11 flex-1 items-center justify-between rounded-full bg-foreground pl-4 pr-1.5 text-sm font-semibold text-background transition-transform active:scale-[0.98] outline-none focus-visible:ring-4 focus-visible:ring-signal/30"
+        >
+          Document Vault
+          <span className="grid h-8 w-8 place-items-center rounded-full bg-primary text-primary-foreground transition-transform group-hover/link:rotate-45">
+            <ArrowUpRight className="h-4 w-4" aria-hidden />
+          </span>
+        </Link>
+        <Link
+          to={`/password-vault/${HOUSEHOLD_ROUTE_ID}`}
+          aria-label="Household passwords"
+          title={`Household passwords · ${pluralize(stats.passwords, "entry", "entries")}`}
+          className="flex h-11 items-center gap-2 rounded-full border border-foreground/15 bg-background/40 px-4 text-sm font-semibold backdrop-blur transition-colors hover:bg-background/70 outline-none focus-visible:ring-4 focus-visible:ring-signal/30"
+        >
+          <KeyRound className="h-4 w-4" aria-hidden />
+          <span className="figure">{stats.passwords}</span>
+        </Link>
+      </div>
+    </article>
+  );
+}
+
+export default memo(HouseholdCard);

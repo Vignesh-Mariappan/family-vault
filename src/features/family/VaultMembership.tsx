@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useDocSelector, userPath } from "@/hooks/useFirestoreDoc";
 import { shallowEqual } from "@/lib/structuralSharing";
+import { householdOwner, vaultPath } from "@/lib/vault";
 import { deleteVault, leaveFamily } from "@/services/family.service";
 import { UserRole, type UserProfile } from "@/types";
 import { describeStored, selectStored } from "./stored";
@@ -55,7 +56,7 @@ function LeaveFamilyButton({ stored, blockedReason }: { stored: string; blockedR
       <PopoverContent className="w-80" role="alertdialog" aria-label="Leave the family">
         <p className="mb-1 font-display text-base font-semibold">Leave the family?</p>
         <p className="mb-1 text-sm">
-          You'll move to your own vault and keep {stored ? `your ${stored}` : "everything you store"}. You won't see the family's documents or passwords any more.
+          You'll move to your own vault and keep {stored ? `your ${stored}` : "everything you store"}. You won't see the family's documents, passwords or Household any more: the Household stays with the family.
         </p>
         <p className="mb-3 text-xs text-muted-foreground">To come back you'll need a new invitation from an Admin.</p>
         <div className="flex justify-end gap-2">
@@ -70,6 +71,12 @@ function LeaveFamilyButton({ stored, blockedReason }: { stored: string; blockedR
     </Popover>
   );
 }
+
+/** "Your 2 documents and the Household's 1 password", or "" for nothing. */
+const deletedContent = (own: string, household: string) => {
+  const text = [own && `your ${own}`, household && `the Household's ${household}`].filter(Boolean).join(" and ");
+  return text && text[0].toUpperCase() + text.slice(1);
+};
 
 function DeleteVaultButton({ stored }: { stored: string }) {
   const inputId = useId();
@@ -110,7 +117,7 @@ function DeleteVaultButton({ stored }: { stored: string }) {
         <DialogHeader>
           <DialogTitle className="font-display text-xl">Delete your vault for good?</DialogTitle>
           <DialogDescription>
-            {stored ? `Your ${stored} will be deleted, with every file.` : "Your vault is empty."} Your account is deleted too. This can't be undone.
+            {stored ? `${stored} will be deleted, with every file.` : "Your vault is empty."} Your account is deleted too. This can't be undone.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleDelete} className="flex flex-col gap-4">
@@ -140,9 +147,12 @@ function DeleteVaultButton({ stored }: { stored: string }) {
  * vault. The server (api/membership.ts) checks the same conditions.
  */
 export default function VaultMembership({ user, members }: { user: UserProfile; members: readonly UserProfile[] }) {
-  const stored = describeStored(useDocSelector(userPath(user.uid), selectStored, shallowEqual));
   const others = members.filter((m) => m.uid !== user.uid);
   const alone = others.length === 0;
+  const own = describeStored(useDocSelector(userPath(user.uid), selectStored, shallowEqual));
+  // The Household only matters (and is only read) when deleting the vault would take it too.
+  const householdPath = alone && user.familyId ? vaultPath(householdOwner(user.familyId)) : null;
+  const household = describeStored(useDocSelector(householdPath, selectStored, shallowEqual));
   const lastAdmin = user.role === UserRole.Admin && !others.some((m) => m.role === UserRole.Admin);
 
   return (
@@ -151,14 +161,14 @@ export default function VaultMembership({ user, members }: { user: UserProfile; 
         <h2 className="font-display text-lg font-semibold tracking-tight">{alone ? "Delete vault" : "Leave family"}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {alone
-            ? "You're the only one in this vault. Deleting it removes everything you stored and your account."
+            ? "You're the only one in this vault. Deleting it removes everything you stored, the Household and your account."
             : "Move to a vault of your own. What you stored goes with you."}
         </p>
       </div>
       {alone ? (
-        <DeleteVaultButton stored={stored} />
+        <DeleteVaultButton stored={deletedContent(own, household)} />
       ) : (
-        <LeaveFamilyButton stored={stored} blockedReason={lastAdmin ? "You're the only Admin. Make someone else an Admin first." : null} />
+        <LeaveFamilyButton stored={own} blockedReason={lastAdmin ? "You're the only Admin. Make someone else an Admin first." : null} />
       )}
     </section>
   );
