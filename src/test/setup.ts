@@ -1,8 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
-import { resetFakeFirebase, runFakeTransaction } from "./fakeFirebase";
-import { planRemoval } from "../../api/remove-member";
+import { resetFakeFirebase } from "./fakeFirebase";
+import { fakeMembershipFetch, membershipApi } from "./fakeMembershipApi";
 import { resetAuthStore } from "@/stores/authStore";
 import { resetDocStore } from "@/stores/docStore";
 
@@ -60,24 +60,10 @@ document.head.appendChild(noAnimations);
 /** Requests the app made to /api/send-invite. Set `status` to make it fail. */
 export const inviteEmailApi = { requests: [] as { email: string; authorization: string | null }[], status: 200 };
 
-/** Requests to /api/remove-member. 200 runs the real server rules (planRemoval) on the fake Firestore. */
-export const removeMemberApi = { requests: [] as { uid: string; caller: string }[], status: 200, linksRevoked: true };
-
-const fakeRemoveMember = async (init?: RequestInit) => {
-  const caller = (new Headers(init?.headers).get("authorization") ?? "").replace("Bearer fake-id-token:", "");
-  const { uid } = JSON.parse(String(init?.body)) as { uid: string };
-  removeMemberApi.requests.push({ uid, caller });
-  if (removeMemberApi.status !== 200) return new Response(JSON.stringify({ error: "failed" }), { status: removeMemberApi.status });
-  const result = await runFakeTransaction((tx) => planRemoval(tx, caller, uid, `fam_${uid}_solo`));
-  return result.ok
-    ? new Response(JSON.stringify({ removed: true, emailed: true, linksRevoked: removeMemberApi.linksRevoked }), { status: 200 })
-    : new Response(JSON.stringify({ error: result.error }), { status: result.status });
-};
-
 const realFetch = globalThis.fetch;
 const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-  if (url === "/api/remove-member") return fakeRemoveMember(init);
+  if (url === "/api/membership") return fakeMembershipFetch(init);
   if (url !== "/api/send-invite") return realFetch(input, init);
   const { email } = JSON.parse(String(init?.body)) as { email: string };
   inviteEmailApi.requests.push({ email, authorization: new Headers(init?.headers).get("authorization") });
@@ -86,9 +72,7 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 
 beforeEach(() => {
   inviteEmailApi.requests = [];
-  removeMemberApi.requests = [];
-  removeMemberApi.status = 200;
-  removeMemberApi.linksRevoked = true;
+  membershipApi.reset();
   inviteEmailApi.status = 200;
   globalThis.fetch = fakeFetch as typeof fetch;
   // App-wide stores outlive a test's render: start every test from a fresh page load.

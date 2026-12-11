@@ -4,11 +4,11 @@ import { initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/
 import { getDownloadURL, ref, uploadBytes, type FirebaseStorage } from "firebase/storage";
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
 import { getStorage } from "firebase-admin/storage";
-import { replaceDownloadToken } from "../api/remove-member";
+import { replaceDownloadToken } from "../api/membership";
 
 /*
  * Download URLs carry a token and bypass security rules. Removing a member
- * (api/remove-member.ts) gives every family file a new token and saves the
+ * (api/membership.ts) gives every family file a new token and saves the
  * new links, so links the removed member saw stop working.
  *
  * What the emulator can and cannot show: it runs the real Admin SDK call and

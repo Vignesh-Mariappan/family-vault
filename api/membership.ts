@@ -1,38 +1,40 @@
 /**
- * Vercel Function: POST /api/remove-member { uid }
- * An Admin removes a member from their family. The member is not deleted:
- * they move to a new family of their own, as its Admin, and keep their
- * documents and passwords (they live on users/{uid} and under
- * documents/{uid}/ in Storage, so nothing has to move). Then they are told
- * by email.
+ * Vercel Function: POST /api/membership { action, uid? }
+ * Everything that changes who is in a family. Firestore security rules let
+ * no client change `members`, `role` or `familyId`, so it runs here with the
+ * Admin SDK (FIREBASE_SERVICE_ACCOUNT, the service-account key JSON).
  *
- * Rules (checked inside one Firestore transaction, so concurrent changes
- * can't slip between the check and the write):
- *  - the caller is signed in (Firebase ID token) and is an Admin of their family;
- *  - the target is a member of that same family, is not the caller and is
- *    not an Admin.
+ *  - remove { uid }   An Admin removes a Member. The member is not deleted:
+ *                     they move to a new family of their own, as its Admin,
+ *                     and keep their documents and passwords (they live on
+ *                     users/{uid} and under documents/{uid}/ in Storage, so
+ *                     nothing has to move). They are told by email.
+ *  - promote { uid }  An Admin makes a Member an Admin.
+ *  - leave            A member moves to a vault of their own, the same way.
+ *                     The last Admin can't leave: they promote someone first.
+ *  - delete-vault     Someone alone in their family deletes it for good: their
+ *                     files, records and sign-in account.
  *
- * Then every file of everyone who was in the family gets a new download
- * token, and the saved links are rewritten (revokeFileLinks). Download URLs
- * carry their token and bypass security rules, so without this the removed
- * member could keep opening any file whose link they had seen, and the
- * family could keep opening theirs. The removed member can no longer read
- * the family's records, so they never learn the new links.
+ * Every check and write happens inside one Firestore transaction, so
+ * concurrent changes can't slip between the check and the write.
  *
- * Firestore security rules forbid every client from changing `members`,
- * `role` or `familyId`, so this runs with the Admin SDK
- * (FIREBASE_SERVICE_ACCOUNT, the service-account key JSON).
+ * After a remove or a leave, every file of everyone who was in the family
+ * gets a new download token, and the saved links are rewritten
+ * (revokeFileLinks). Download URLs carry their token and bypass security
+ * rules, so without this whoever left could keep opening any file whose link
+ * they had seen, and the family could keep opening theirs. Whoever left can
+ * no longer read the family's records, so they never learn the new links.
  *
  * Self-contained on purpose: the package is ESM, and a relative import in a
  * function file can fail to resolve at runtime (see api/firebase-auth.ts).
  */
 
-declare const process: { env: RemoveEnv };
+declare const process: { env: MembershipEnv };
 
-export interface RemoveEnv {
+export interface MembershipEnv {
   FIREBASE_SERVICE_ACCOUNT?: string;
   VITE_FIREBASE_PROJECT_ID?: string;
-  /** Needed to revoke old file links; without it the removal still happens. */
+  /** Needed to revoke old file links (without it a removal still happens) and to delete a vault. */
   VITE_FIREBASE_STORAGE_BUCKET?: string;
   /** Optional: without them the member is removed but not emailed. */
   GMAIL_USER?: string;
@@ -48,6 +50,7 @@ export interface Tx {
   get(path: string): Promise<Data | null>;
   set(path: string, data: Data): void;
   update(path: string, data: Data): void;
+  delete(path: string): void;
 }
 
 export interface MailMessage {
@@ -57,14 +60,18 @@ export interface MailMessage {
   text: string;
 }
 
-export interface RemoveDeps {
-  verifyIdToken: (token: string, env: RemoveEnv) => Promise<{ uid: string }>;
-  transaction: <T>(env: RemoveEnv, work: (tx: Tx) => Promise<T>) => Promise<T>;
+export interface MembershipDeps {
+  verifyIdToken: (token: string, env: MembershipEnv) => Promise<{ uid: string }>;
+  transaction: <T>(env: MembershipEnv, work: (tx: Tx) => Promise<T>) => Promise<T>;
   newFamilyId: () => string;
-  sendMail: (message: MailMessage, env: RemoveEnv) => Promise<void>;
+  sendMail: (message: MailMessage, env: MembershipEnv) => Promise<void>;
   /** Replaces a Storage object's download token(s) with `token`. Resolves false if the object no longer exists. */
-  setDownloadToken: (path: string, token: string, env: RemoveEnv) => Promise<boolean>;
+  setDownloadToken: (path: string, token: string, env: MembershipEnv) => Promise<boolean>;
   newToken: () => string;
+  /** Deletes every Storage object under `prefix`. */
+  deleteFiles: (prefix: string, env: MembershipEnv) => Promise<void>;
+  /** Deletes the Firebase Auth account. */
+  deleteAuthUser: (uid: string, env: MembershipEnv) => Promise<void>;
 }
 
 const json = (status: number, body: Data) =>
@@ -126,6 +133,99 @@ export async function planRemoval(tx: Tx, callerUid: string, targetUid: string, 
   };
 }
 
+const memberList = (family: Data | null) =>
+  Array.isArray(family?.members) ? (family.members as unknown[]).filter((m): m is string => typeof m === "string") : [];
+
+export type Refusal = { ok: false; status: number; error: string };
+const refuse = (status: number, error: string): Refusal => ({ ok: false, status, error });
+
+interface Membership {
+  caller: Data;
+  familyId: string;
+  members: string[];
+  /** The other members who still have a record in this family (a uid left behind without one doesn't count). */
+  others: { uid: string; data: Data }[];
+}
+
+/** The caller's family as it stands, or null if they aren't in one. Only reads. */
+async function readMembership(tx: Tx, callerUid: string): Promise<Membership | null> {
+  const caller = await tx.get(`users/${callerUid}`);
+  const familyId = str(caller, "familyId");
+  if (!caller || !familyId) return null;
+  const members = memberList(await tx.get(`families/${familyId}`));
+  if (!members.includes(callerUid)) return null;
+  const others: Membership["others"] = [];
+  for (const uid of members) {
+    if (uid === callerUid) continue;
+    const data = await tx.get(`users/${uid}`);
+    if (data && str(data, "familyId") === familyId) others.push({ uid, data });
+  }
+  return { caller, familyId, members, others };
+}
+
+export type Promotion = { ok: true; promoted: string } | Refusal;
+
+/** An Admin makes a Member of their family an Admin. */
+export async function planPromotion(tx: Tx, callerUid: string, targetUid: string): Promise<Promotion> {
+  const caller = await tx.get(`users/${callerUid}`);
+  const familyId = str(caller, "familyId");
+  if (str(caller, "role") !== "Admin" || !familyId) return refuse(403, "not_admin");
+  const members = memberList(await tx.get(`families/${familyId}`));
+  if (!members.includes(callerUid)) return refuse(403, "not_admin");
+  if (targetUid === callerUid) return refuse(409, "already_admin");
+  if (!members.includes(targetUid)) return refuse(404, "not_a_member");
+  const target = await tx.get(`users/${targetUid}`);
+  if (!target || str(target, "familyId") !== familyId) return refuse(404, "not_a_member");
+  if (str(target, "role") === "Admin") return refuse(409, "already_admin");
+
+  tx.update(`users/${targetUid}`, { role: "Admin" });
+  return { ok: true, promoted: targetUid };
+}
+
+export type Leave = { ok: true; newFamilyId: string; formerMembers: string[] } | Refusal;
+
+/**
+ * The caller leaves their family for a vault of their own, keeping what they
+ * stored. Someone alone has nowhere to leave (they delete the vault instead),
+ * and the last Admin must make someone else an Admin first, so a family is
+ * never left without one.
+ */
+export async function planLeave(tx: Tx, callerUid: string, newFamilyId: string): Promise<Leave> {
+  const m = await readMembership(tx, callerUid);
+  if (!m) return refuse(404, "no_family");
+  if (!m.others.length) return refuse(409, "alone");
+  if (str(m.caller, "role") === "Admin" && !m.others.some((o) => str(o.data, "role") === "Admin")) return refuse(409, "last_admin");
+
+  tx.update(`families/${m.familyId}`, { members: m.members.filter((uid) => uid !== callerUid) });
+  tx.set(`families/${newFamilyId}`, { createdBy: callerUid, members: [callerUid], invites: [] });
+  tx.update(`users/${callerUid}`, { familyId: newFamilyId, role: "Admin" });
+  return { ok: true, newFamilyId, formerMembers: m.members };
+}
+
+export type VaultDeletion = { ok: true; familyId: string } | Refusal;
+
+/**
+ * Step 1 of deleting a vault: only someone alone in their family may. Pending
+ * invites are cleared here, so nobody can join while the files are deleted.
+ */
+export async function planVaultDeletion(tx: Tx, callerUid: string): Promise<VaultDeletion> {
+  const m = await readMembership(tx, callerUid);
+  if (!m) return refuse(404, "no_family");
+  if (m.others.length) return refuse(409, "not_alone");
+  tx.update(`families/${m.familyId}`, { invites: [] });
+  return { ok: true, familyId: m.familyId };
+}
+
+/** Step 3, once the files are gone: still alone in that same family? Then the records go too. */
+export async function finishVaultDeletion(tx: Tx, callerUid: string, familyId: string): Promise<VaultDeletion> {
+  const m = await readMembership(tx, callerUid);
+  if (!m || m.familyId !== familyId) return refuse(409, "changed");
+  if (m.others.length) return refuse(409, "not_alone");
+  tx.delete(`users/${callerUid}`);
+  tx.delete(`families/${familyId}`);
+  return { ok: true, familyId };
+}
+
 // -------------------------------------------------------- file links ---
 
 const STORAGE_HOST = "firebasestorage.googleapis.com";
@@ -185,7 +285,7 @@ export function rewriteUrls(documents: unknown, replacements: Map<string, string
  * files under documents/{uid}/ in the configured bucket are touched. Returns
  * whether every link was revoked.
  */
-export async function revokeFileLinks(uids: string[], env: RemoveEnv, deps: RemoveDeps): Promise<boolean> {
+export async function revokeFileLinks(uids: string[], env: MembershipEnv, deps: MembershipDeps): Promise<boolean> {
   const bucket = env.VITE_FIREBASE_STORAGE_BUCKET?.trim();
   if (!bucket) return false;
   let complete = true;
@@ -208,7 +308,7 @@ export async function revokeFileLinks(uids: string[], env: RemoveEnv, deps: Remo
       });
     } catch (error) {
       complete = false;
-      console.error(`remove-member: revoking file links of ${uid} failed`, error);
+      console.error(`membership: revoking file links of ${uid} failed`, error);
     }
   }
   return complete;
@@ -220,7 +320,7 @@ const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;"
 export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => ESCAPES[c]);
 const oneLine = (value: string) => value.replace(/\p{Cc}+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
 
-export function appUrl(env: RemoveEnv): string | null {
+export function appUrl(env: MembershipEnv): string | null {
   const raw = env.APP_URL?.trim() || (env.VERCEL_PROJECT_PRODUCTION_URL?.trim() && `https://${env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`);
   if (!raw) return null;
   try {
@@ -282,7 +382,11 @@ export function buildRemovalEmail({ to, removedBy, link }: { to: string; removed
 
 // ------------------------------------------------------------- handler ---
 
-export async function handleRemoveMember(request: Request, env: RemoveEnv, deps: RemoveDeps = defaultDeps): Promise<Response> {
+const ACTIONS = ["remove", "promote", "leave", "delete-vault"] as const;
+type Action = (typeof ACTIONS)[number];
+const isAction = (value: unknown): value is Action => ACTIONS.includes(value as Action);
+
+export async function handleMembership(request: Request, env: MembershipEnv, deps: MembershipDeps = defaultDeps): Promise<Response> {
   if (request.method !== "POST") return json(405, { error: "method_not_allowed" });
   if (!env.FIREBASE_SERVICE_ACCOUNT || !env.VITE_FIREBASE_PROJECT_ID) return json(500, { error: "not_configured" });
 
@@ -295,21 +399,41 @@ export async function handleRemoveMember(request: Request, env: RemoveEnv, deps:
     return json(401, { error: "unauthenticated" });
   }
 
-  let targetUid: unknown;
+  let body: { action?: unknown; uid?: unknown };
   try {
-    targetUid = ((await request.json()) as { uid?: unknown }).uid;
+    body = ((await request.json()) ?? {}) as typeof body;
   } catch {
-    targetUid = undefined;
+    body = {};
   }
-  if (!isUid(targetUid)) return json(400, { error: "invalid_uid" });
+  const { action, uid } = body;
+  if (!isAction(action)) return json(400, { error: "invalid_action" });
+  if ((action === "remove" || action === "promote") && !isUid(uid)) return json(400, { error: "invalid_uid" });
+  const target = uid as string;
 
-  let result: Removal;
   try {
-    result = await deps.transaction(env, (tx) => planRemoval(tx, callerUid, targetUid, deps.newFamilyId()));
+    switch (action) {
+      case "remove":
+        return await remove(callerUid, target, env, deps);
+      case "promote": {
+        const result = await deps.transaction(env, (tx) => planPromotion(tx, callerUid, target));
+        return result.ok ? json(200, { promoted: true }) : json(result.status, { error: result.error });
+      }
+      case "leave": {
+        const result = await deps.transaction(env, (tx) => planLeave(tx, callerUid, deps.newFamilyId()));
+        if (!result.ok) return json(result.status, { error: result.error });
+        return json(200, { left: true, linksRevoked: await revokeFileLinks(result.formerMembers, env, deps) });
+      }
+      case "delete-vault":
+        return await deleteVault(callerUid, env, deps);
+    }
   } catch (error) {
-    console.error("remove-member: transaction failed", error);
+    console.error(`membership: ${action} failed`, error);
     return json(500, { error: "failed" });
   }
+}
+
+async function remove(callerUid: string, targetUid: string, env: MembershipEnv, deps: MembershipDeps): Promise<Response> {
+  const result = await deps.transaction(env, (tx) => planRemoval(tx, callerUid, targetUid, deps.newFamilyId()));
   if (!result.ok) return json(result.status, { error: result.error });
 
   // The removal stands even if revoking links or the email fails.
@@ -322,10 +446,44 @@ export async function handleRemoveMember(request: Request, env: RemoveEnv, deps:
       await deps.sendMail(buildRemovalEmail({ to: result.removed.email, removedBy: result.by.name, link }), env);
       emailed = true;
     } catch (error) {
-      console.error("remove-member: email failed", error);
+      console.error("membership: removal email failed", error);
     }
   }
   return json(200, { removed: true, emailed, linksRevoked });
+}
+
+/**
+ * Files first, records after: if deleting files fails, the records (and the
+ * links in them) are still there and the person can try again. The files are
+ * swept once more after the records are gone, for an upload that raced in.
+ * The sign-in account goes last; if that fails, signing in again simply
+ * starts a new, empty vault.
+ */
+async function deleteVault(callerUid: string, env: MembershipEnv, deps: MembershipDeps): Promise<Response> {
+  if (!env.VITE_FIREBASE_STORAGE_BUCKET?.trim()) return json(500, { error: "not_configured" });
+
+  const check = await deps.transaction(env, (tx) => planVaultDeletion(tx, callerUid));
+  if (!check.ok) return json(check.status, { error: check.error });
+
+  const prefix = `documents/${callerUid}/`;
+  await deps.deleteFiles(prefix, env);
+
+  const done = await deps.transaction(env, (tx) => finishVaultDeletion(tx, callerUid, check.familyId));
+  if (!done.ok) return json(done.status, { error: done.error });
+
+  try {
+    await deps.deleteFiles(prefix, env);
+  } catch (error) {
+    console.error("membership: second file sweep failed", error);
+  }
+  let accountDeleted = true;
+  try {
+    await deps.deleteAuthUser(callerUid, env);
+  } catch (error) {
+    accountDeleted = false;
+    console.error("membership: deleting the auth account failed", error);
+  }
+  return json(200, { deleted: true, accountDeleted });
 }
 
 // ------------------------------------------------- real implementations ---
@@ -352,14 +510,14 @@ export async function replaceDownloadToken(
 }
 
 let adminApp: import("firebase-admin/app").App | undefined;
-const getAdminApp = async (env: RemoveEnv) => {
+const getAdminApp = async (env: MembershipEnv) => {
   if (adminApp) return adminApp;
   const { cert, getApps, initializeApp } = await import("firebase-admin/app");
   adminApp = getApps()[0] ?? initializeApp({ credential: cert(JSON.parse(env.FIREBASE_SERVICE_ACCOUNT!)), projectId: env.VITE_FIREBASE_PROJECT_ID });
   return adminApp;
 };
 
-const defaultDeps: RemoveDeps = {
+const defaultDeps: MembershipDeps = {
   async verifyIdToken(token, env) {
     const { getAuth } = await import("firebase-admin/auth");
     const decoded = await getAuth(await getAdminApp(env)).verifyIdToken(token);
@@ -377,6 +535,7 @@ const defaultDeps: RemoveDeps = {
         },
         set: (path, data) => void t.set(db.doc(path), data),
         update: (path, data) => void t.update(db.doc(path), data as Record<string, import("firebase-admin/firestore").FieldValue | Partial<unknown>>),
+        delete: (path) => void t.delete(db.doc(path)),
       })
     );
   },
@@ -387,6 +546,20 @@ const defaultDeps: RemoveDeps = {
   async setDownloadToken(path, token, env) {
     const { getStorage } = await import("firebase-admin/storage");
     return replaceDownloadToken(getStorage(await getAdminApp(env)).bucket(env.VITE_FIREBASE_STORAGE_BUCKET).file(path), token);
+  },
+
+  async deleteFiles(prefix, env) {
+    const { getStorage } = await import("firebase-admin/storage");
+    await getStorage(await getAdminApp(env)).bucket(env.VITE_FIREBASE_STORAGE_BUCKET).deleteFiles({ prefix, force: true });
+  },
+
+  async deleteAuthUser(uid, env) {
+    const { getAuth } = await import("firebase-admin/auth");
+    try {
+      await getAuth(await getAdminApp(env)).deleteUser(uid);
+    } catch (error) {
+      if ((error as { code?: string }).code !== "auth/user-not-found") throw error;
+    }
   },
 
   async sendMail(message, env) {
@@ -402,5 +575,5 @@ const defaultDeps: RemoveDeps = {
 };
 
 export function POST(request: Request) {
-  return handleRemoveMember(request, process.env);
+  return handleMembership(request, process.env);
 }

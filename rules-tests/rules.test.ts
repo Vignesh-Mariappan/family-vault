@@ -205,7 +205,7 @@ describe("families/{id}", () => {
   });
 });
 
-describe("after the server removes a member (api/remove-member.ts)", () => {
+describe("after the server removes a member (api/membership.ts)", () => {
   // The Admin SDK's writes, which bypass rules: arjun moves into a vault of his own.
   const removeArjun = () =>
     env.withSecurityRulesDisabled(async (ctx) => {

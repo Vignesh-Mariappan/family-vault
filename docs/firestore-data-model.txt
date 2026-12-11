@@ -39,10 +39,12 @@ families/
     members: ["uid123", "uid456"]
     invites: ["someone@example.com"]
   # Membership changes only on the server (firestore.rules), except an invited
-  # new user adding themselves. Removing a member (api/remove-member.ts) takes
-  # them out of members, creates families/<new> { createdBy, members: [them] }
-  # and sets their users/{uid} familyId to it with role "Admin". Their
-  # documents, passwords and Storage files don't move.
+  # new user adding themselves (api/membership.ts does the rest). Removing a
+  # member, or leaving, takes them out of members, creates families/<new>
+  # { createdBy, members: [them] } and sets their users/{uid} familyId to it
+  # with role "Admin". Their documents, passwords and Storage files don't
+  # move. Deleting a vault (only when alone) deletes users/{uid}, the family
+  # and documents/{uid}/ in Storage.
   documents/
     doc123/
       title: "Passport.pdf"

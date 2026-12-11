@@ -1,5 +1,5 @@
 import { arrayRemove, arrayUnion, doc, updateDoc } from "firebase/firestore";
-import { getIdToken } from "firebase/auth";
+import { getIdToken, signOut } from "firebase/auth";
 import { auth, db } from "@/lib/firebase";
 
 /** Adds an email to the family's invites (stored lower-cased). Firestore rules allow Admins only. */
@@ -41,32 +41,97 @@ export const inviteMember = async (email: string, familyId: string): Promise<{ e
   }
 };
 
-/** Why the server refused a removal, in words for the Admin. */
-const REMOVE_ERRORS: Record<string, string> = {
-  not_admin: "Only an Admin can remove members.",
-  cannot_remove_self: "You can't remove yourself.",
+/** Why the server refused a membership change, in words for the person who asked. */
+const MEMBERSHIP_ERRORS: Record<string, string> = {
+  not_admin: "Only an Admin can do that.",
+  cannot_remove_self: "You can't remove yourself. Use Leave family instead.",
   cannot_remove_admin: "Admins can't be removed.",
   not_a_member: "They're no longer in the family.",
-  not_configured: "Removing members isn't set up on the server yet (FIREBASE_SERVICE_ACCOUNT).",
+  already_admin: "They're already an Admin.",
+  no_family: "You're not in a family.",
+  alone: "You're the only one in this vault, so there's no family to leave.",
+  last_admin: "You're the only Admin. Make someone else an Admin first.",
+  not_alone: "Someone else is in this vault now, so it can't be deleted.",
+  changed: "Your vault changed while it was being deleted. Please try again.",
+  not_configured: "This isn't set up on the server yet (FIREBASE_SERVICE_ACCOUNT, VITE_FIREBASE_STORAGE_BUCKET).",
+};
+
+type MembershipAction = "remove" | "promote" | "leave" | "delete-vault";
+
+const FAILED: Record<MembershipAction, string> = {
+  remove: "Couldn't remove the member. Please try again.",
+  promote: "Couldn't make them an Admin. Please try again.",
+  leave: "Couldn't leave the family. Please try again.",
+  "delete-vault": "Couldn't delete the vault. Please try again.",
 };
 
 /**
- * Removes a member from the caller's family (api/remove-member.ts). They
- * move to a vault of their own and keep everything they stored; Firestore
- * rules allow no client to change membership, so the server does it.
- * Throws an Error with a message for the Admin when it was refused.
+ * Calls api/membership.ts, which makes every membership change: Firestore
+ * rules let no client change `members`, `role` or `familyId`. Throws an Error
+ * with a message for the person when it was refused.
  */
-export const removeMember = async (uid: string): Promise<{ emailed: boolean; linksRevoked: boolean }> => {
+async function changeMembership<T extends object>(action: MembershipAction, uid?: string): Promise<Partial<T>> {
   const user = auth.currentUser;
   if (!user) throw new Error("User not authenticated");
-  const res = await fetch("/api/remove-member", {
+  const res = await fetch("/api/membership", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${await getIdToken(user)}` },
-    body: JSON.stringify({ uid }),
+    body: JSON.stringify(uid ? { action, uid } : { action }),
   });
-  const body = (await res.json().catch(() => ({}))) as { error?: string; emailed?: boolean; linksRevoked?: boolean };
-  if (!res.ok) throw new Error(REMOVE_ERRORS[body.error ?? ""] ?? "Couldn't remove the member. Please try again.");
+  const body = (await res.json().catch(() => ({}))) as Partial<T> & { error?: string };
+  if (!res.ok) throw new Error(MEMBERSHIP_ERRORS[body.error ?? ""] ?? FAILED[action]);
+  return body;
+}
+
+/**
+ * Removes a Member from the caller's family. They move to a vault of their
+ * own and keep everything they stored, and get an email.
+ */
+export const removeMember = async (uid: string): Promise<{ emailed: boolean; linksRevoked: boolean }> => {
+  const body = await changeMembership<{ emailed: boolean; linksRevoked: boolean }>("remove", uid);
   return { emailed: body.emailed === true, linksRevoked: body.linksRevoked === true };
+};
+
+/** Makes a Member of the caller's family an Admin. */
+export const makeAdmin = async (uid: string): Promise<void> => {
+  await changeMembership("promote", uid);
+};
+
+let familyChangeExpected = false;
+/**
+ * True once after the signed-in user changed their own family (Leave), so the
+ * "you're no longer part of that family" notice, meant for someone who was
+ * removed, stays quiet.
+ */
+export const consumeExpectedFamilyChange = () => {
+  const expected = familyChangeExpected;
+  familyChangeExpected = false;
+  return expected;
+};
+
+/**
+ * The caller leaves their family for a vault of their own, keeping what they
+ * stored. The last Admin must make someone else an Admin first.
+ */
+export const leaveFamily = async (): Promise<{ linksRevoked: boolean }> => {
+  familyChangeExpected = true;
+  try {
+    const body = await changeMembership<{ linksRevoked: boolean }>("leave");
+    return { linksRevoked: body.linksRevoked === true };
+  } catch (error) {
+    familyChangeExpected = false;
+    throw error;
+  }
+};
+
+/**
+ * Deletes the caller's vault for good (only when they're alone in it): every
+ * file, document, password, the family and their sign-in account. Then signs
+ * out. Signing in again with Google starts a new, empty vault.
+ */
+export const deleteVault = async (): Promise<void> => {
+  await changeMembership("delete-vault");
+  await signOut(auth).catch((error) => console.error("Sign-out after deleting the vault failed:", error));
 };
 
 export const removeInvite = (familyId: string, email: string) =>
