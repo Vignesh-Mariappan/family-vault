@@ -134,6 +134,38 @@ describe("POST /api/household move", () => {
     expect(await (await handleHousehold(post(move("HOME", "d1", "HOME")), ENV, deps)).json()).toEqual({ error: "not_in_family" });
   });
 
+  it("refuses a document that is already in the Household, before copying anything", async () => {
+    const docs = seed();
+    (docs["households/raman"].documents as Record<string, unknown[]>).HOME = [{ id: "d1", title: "Deed", files: [] }];
+    const { deps } = makeDeps(docs);
+    const res = await handleHousehold(post(move("HOME", "d1", "HOME")), ENV, deps);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "already_there" });
+    expect(deps.copyFile).not.toHaveBeenCalled();
+  });
+
+  it("refuses a document with no files (nothing to move, and an empty entry would be invalid)", async () => {
+    const docs = seed();
+    (docs["users/maya"].documents as Record<string, unknown[]>).HOME = [{ id: "d1", title: "Deed", files: [] }];
+    const { deps } = makeDeps(docs);
+    expect(await (await handleHousehold(post(move("HOME", "d1", "HOME")), ENV, deps)).json()).toEqual({ error: "cannot_move" });
+    expect(docsIn(docs, "households/raman", "HOME")).toEqual([]);
+  });
+
+  it("someone removed from the family while the files were copying doesn't complete the move", async () => {
+    const { deps, docs, objects } = makeDeps();
+    const copy = deps.copyFile;
+    deps.copyFile = vi.fn(async (from: string, to: string, env: HouseholdEnv) => {
+      docs["families/raman"].members = ["arjun"]; // the server removed maya meanwhile
+      return copy(from, to, env);
+    });
+    const res = await handleHousehold(post(move("HOME", "d1", "HOME")), ENV, deps);
+    expect(await res.json()).toEqual({ error: "changed" });
+    expect(docsIn(docs, "households/raman", "HOME")).toEqual([]);
+    expect(docsIn(docs, "users/maya", "HOME")).toHaveLength(1);
+    expect([...objects].filter((p) => p.startsWith("household/"))).toEqual([]);
+  });
+
   it.each([
     [{ action: "nope" }, "invalid_action"],
     [{ ...move("HOME", "d1", "HOME"), toCategory: "../x" }, "invalid_request"],

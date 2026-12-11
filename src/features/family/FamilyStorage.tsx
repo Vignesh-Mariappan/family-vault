@@ -80,8 +80,10 @@ export default function FamilyStorage({ members }: { members: readonly UserProfi
         {rows.map(({ key, name, hue, stats }) => (
           <li key={key} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
             <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: `oklch(0.78 0.16 ${hue})` }} aria-hidden />
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
-            <span className="text-xs text-muted-foreground">{pluralize(stats?.documents ?? 0, "document")}</span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-sm font-medium">{name}</span>
+              <span className="text-xs text-muted-foreground">{pluralize(stats?.documents ?? 0, "document")}</span>
+            </span>
             <span className="figure w-20 text-right text-sm font-semibold">{formatSize(stats?.bytes ?? 0)}</span>
             <span className="figure w-10 text-right text-xs text-muted-foreground">{percent(stats?.bytes ?? 0, total.bytes)}%</span>
           </li>

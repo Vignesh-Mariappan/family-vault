@@ -22,7 +22,7 @@ Required variables: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_
 npm run demo        # http://localhost:5173, a fictional family, nothing leaves your machine
 ```
 
-Demo mode swaps Firebase for the in-memory fake the tests use (`vite.demo.config.ts`, `demo/`). Add `?login` to the URL to see the sign-in screen.
+Demo mode swaps Firebase for the in-memory fake the tests use (`vite.demo.config.ts`, `demo/`). Add `?login` to the URL to see the sign-in screen, or `?welcome` to replay the welcome an invited member sees (as Kabir, who has just joined).
 
 ## Security rules
 
@@ -56,7 +56,15 @@ The function only sends when the request carries a valid Firebase ID token of an
 
 Besides each member's own vault, every family has a **Household**: documents, categories and passwords that belong to the family rather than to one person (the house deed, utility bills, the Wi-Fi password). It's the first card under *Your family* on Home. **Anyone in the family can add, change and delete** anything in it. A member's own vault stays theirs: the rest of the family can see it, but not change it.
 
+You can add to it from the Household page, or straight from the scanner (**Save to: Household**). A document already in your own vault can be **moved** there: open it and choose *Move to Household*, then pick the Household category. Its files are copied inside Cloud Storage by `api/household.ts` (Admin SDK, the same `FIREBASE_SERVICE_ACCOUNT` as membership changes) and removed from your vault once the copy is saved; if anything fails, nothing changes. Moving is one-way: there is no "move back" yet.
+
 It lives at `households/{familyId}` in Firestore and `household/{familyId}/` in Storage, and is created by the first thing added to it. It stays with the family: someone who is removed or leaves loses it (and its old file links stop working), and it's deleted with the vault when the last person deletes it.
+
+## Family name, welcome and storage
+
+* **Family name.** Shown on Home and Profile. By default it's "<Admin>'s Family", using the founding Admin's nickname, else their Google name (another Admin's if the founder has gone). An Admin can rename it on Profile; saving it empty goes back to the default. Members see it but can't change it (`firestore.rules`).
+* **Welcome.** Someone who joins by invitation sees a one-time, full-screen welcome into the family's vault the first time the app opens after they join (on the device they joined from). Reduced motion shows the final frame without the animation.
+* **Family storage** on Profile adds up every member's vault and the Household: bytes, documents, files, passwords, and each vault's share. Firebase has no per-folder usage API for apps (Cloud Monitoring only reports the whole bucket, about a day late), so the totals come from the file sizes saved in the vault records, which the app already has live: no extra reads, no Storage listing. Files left over by a failed delete aren't counted.
 
 ## Members: remove, make Admin, leave, delete a vault
 
