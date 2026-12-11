@@ -7,6 +7,7 @@ import { useFamilyMembers } from "@/hooks/useFamily";
 import { logout } from "@/services/auth.service";
 import FamilyMembersData from "./FamilyMembersData";
 import FamilyName from "./FamilyName";
+import FamilyStorage from "./FamilyStorage";
 import InviteMemberForm from "./InviteMemberForm";
 import Nickname from "./Nickname";
 import ProfileSkeleton from "./ProfileSkeleton";
@@ -89,6 +90,10 @@ export default function ProfilePage() {
         delay={120}
       >
         <FamilyName familyId={user?.familyId} members={profiles} isAdmin={isAdmin} />
+      </Panel>
+
+      <Panel title="Family storage" description="Everything the family keeps: each member's vault and the Household." delay={130}>
+        <FamilyStorage members={profiles} />
       </Panel>
 
       {isAdmin && (
