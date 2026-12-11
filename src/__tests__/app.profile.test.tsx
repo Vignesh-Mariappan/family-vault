@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { renderApp } from "@/test/renderApp";
 import { seedFamily } from "@/test/fixtures";
 import { authState, db } from "@/test/fakeFirebase";
+import { inviteEmailApi } from "@/test/setup";
 
 describe("Profile", () => {
   it("shows the signed-in member, their nickname and the copyright footer", async () => {
@@ -50,9 +51,43 @@ describe("Profile", () => {
     await waitFor(() => expect(send).toBeEnabled());
     expect(screen.queryByText("Please enter a valid email address.")).not.toBeInTheDocument();
     await user.click(send);
-    expect(await screen.findByText(/family member invited/i)).toBeInTheDocument();
+    expect(await screen.findByText("Invitation sent to eve@example.com 🎉")).toBeInTheDocument();
     expect(db.get("families/fam1")!.invites).toEqual(["eve@example.com"]);
+    expect(inviteEmailApi.requests).toEqual([{ email: "eve@example.com", authorization: "Bearer fake-id-token:alice" }]);
     await waitFor(() => expect(input).toHaveValue(""));
+  });
+
+  it("keeps the invite and says so when the invitation email can't be sent", async () => {
+    seedFamily({ invites: [] });
+    inviteEmailApi.status = 502;
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.type(await screen.findByPlaceholderText(/add family member/i), "eve@example.com");
+    await user.click(screen.getByRole("button", { name: "Send Invitation" }));
+    expect(await screen.findByText(/invited, but the email couldn't be sent/i)).toBeInTheDocument();
+    expect(db.get("families/fam1")!.invites).toEqual(["eve@example.com"]);
+    expect(await screen.findByText("eve@example.com")).toBeInTheDocument();
+  });
+
+  it("resends the invitation email for a pending invite", async () => {
+    seedFamily();
+    const user = userEvent.setup();
+    renderApp("/profile");
+    const row = (await screen.findByText("dave@example.com")).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "Resend Invite" }));
+    expect(await screen.findByText("Invitation sent again to dave@example.com")).toBeInTheDocument();
+    expect(inviteEmailApi.requests.map((r) => r.email)).toEqual(["dave@example.com"]);
+    expect(db.get("families/fam1")!.invites).toEqual(["dave@example.com"]);
+  });
+
+  it("reports a failed resend", async () => {
+    seedFamily();
+    inviteEmailApi.status = 500;
+    const user = userEvent.setup();
+    renderApp("/profile");
+    const row = (await screen.findByText("dave@example.com")).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "Resend Invite" }));
+    expect(await screen.findByText(/couldn't send the invitation email/i)).toBeInTheDocument();
   });
 
   it("edits the nickname", async () => {

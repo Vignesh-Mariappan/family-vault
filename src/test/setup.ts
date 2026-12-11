@@ -55,7 +55,23 @@ const noAnimations = document.createElement("style");
 noAnimations.textContent = "*, *::before, *::after { animation: none !important; animation-name: none !important; }";
 document.head.appendChild(noAnimations);
 
+// ---- the invite email endpoint (api/send-invite.ts) ------------------------
+/** Requests the app made to /api/send-invite. Set `status` to make it fail. */
+export const inviteEmailApi = { requests: [] as { email: string; authorization: string | null }[], status: 200 };
+
+const realFetch = globalThis.fetch;
+const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  if (url !== "/api/send-invite") return realFetch(input, init);
+  const { email } = JSON.parse(String(init?.body)) as { email: string };
+  inviteEmailApi.requests.push({ email, authorization: new Headers(init?.headers).get("authorization") });
+  return new Response(JSON.stringify(inviteEmailApi.status === 200 ? { sent: true } : { error: "send_failed" }), { status: inviteEmailApi.status });
+};
+
 beforeEach(() => {
+  inviteEmailApi.requests = [];
+  inviteEmailApi.status = 200;
+  globalThis.fetch = fakeFetch as typeof fetch;
   // App-wide stores outlive a test's render: start every test from a fresh page load.
   resetAuthStore();
   resetDocStore();

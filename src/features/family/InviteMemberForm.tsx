@@ -4,11 +4,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { isValidEmail } from "@/lib/invite";
 import { inviteMember } from "@/services/family.service";
-
-/** The same pattern zod's z.string().email() used before (zod/v4 "practical" email regex). */
-const EMAIL_PATTERN = /^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/;
-const isValidEmail = (email: string) => EMAIL_PATTERN.test(email);
 
 export default function InviteMemberForm({ familyId }: { familyId: string | undefined }) {
   const [email, setEmail] = useState("");
@@ -24,8 +21,9 @@ export default function InviteMemberForm({ familyId }: { familyId: string | unde
     if (!valid || !familyId || sending) return;
     setSending(true);
     try {
-      await inviteMember(email, familyId);
-      toast.success("Success! Family member invited! 🎉");
+      const { emailed } = await inviteMember(email, familyId);
+      if (emailed) toast.success(`Invitation sent to ${email.toLowerCase()} 🎉`);
+      else toast.warning("Family member invited, but the email couldn't be sent. Use “Resend Invite” in Vault Invites, or tell them to sign in with this address.");
       setEmail("");
       setTouched(false);
     } catch (error) {

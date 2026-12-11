@@ -219,6 +219,10 @@ export const db = {
     const data = documents.get(path);
     return data && toStored(data);
   },
+  /** Paths of every stored document. */
+  keys(): string[] {
+    return [...documents.keys()].sort();
+  },
 };
 
 // ------------------------------------------------------------- storage ---
@@ -274,14 +278,25 @@ export const authState: {
   currentUser: FakeUser | null;
   popupUser: FakeUser | null;
   popupError: unknown;
+  /** The provider of the last signInWithPopup/signInWithRedirect call. */
+  lastProvider: FakeGoogleAuthProvider | null;
   /** Set by signInWithRedirect; a later getRedirectResult "returns from Google" with popupUser. */
   redirectStarted: boolean;
 } = {
   currentUser: null,
   popupUser: null,
   popupError: null,
+  lastProvider: null,
   redirectStarted: false,
 };
+
+export class FakeGoogleAuthProvider {
+  customParameters: Record<string, string> = {};
+  setCustomParameters(params: Record<string, string>) {
+    this.customParameters = params;
+    return this;
+  }
+}
 
 const setUser = (user: FakeUser | null) => {
   authState.currentUser = user;
@@ -296,19 +311,21 @@ const authInstance = {
 
 export const auth = {
   getAuth: () => authInstance,
-  GoogleAuthProvider: class {},
+  GoogleAuthProvider: FakeGoogleAuthProvider,
   onAuthStateChanged: (_auth: unknown, cb: (u: FakeUser | null) => void) => {
     authListeners.add(cb);
     queueMicrotask(() => authListeners.has(cb) && cb(authState.currentUser));
     return () => void authListeners.delete(cb);
   },
-  signInWithPopup: async () => {
+  signInWithPopup: async (_auth: unknown, provider: FakeGoogleAuthProvider) => {
+    authState.lastProvider = provider;
     if (authState.popupError) throw authState.popupError;
     const user = authState.popupUser!;
     setUser(user);
     return { user };
   },
-  signInWithRedirect: async () => {
+  signInWithRedirect: async (_auth: unknown, provider: FakeGoogleAuthProvider) => {
+    authState.lastProvider = provider;
     authState.redirectStarted = true;
     // The real call navigates away and never resolves.
     return new Promise<never>(() => {});
@@ -321,6 +338,7 @@ export const auth = {
     return { user };
   },
   signOut: async () => setUser(null),
+  getIdToken: async (user: FakeUser) => `fake-id-token:${user.uid}`,
 };
 
 export const authControl = { setUser };
@@ -339,5 +357,6 @@ export const resetFakeFirebase = () => {
   authState.currentUser = null;
   authState.popupUser = null;
   authState.popupError = null;
+  authState.lastProvider = null;
   authState.redirectStarted = false;
 };
