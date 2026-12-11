@@ -9,6 +9,7 @@ import FamilyMembersData from "./FamilyMembersData";
 import InviteMemberForm from "./InviteMemberForm";
 import Nickname from "./Nickname";
 import ProfileSkeleton from "./ProfileSkeleton";
+import { UserRole } from "@/types";
 
 const initials = (name: string | undefined) =>
   (name ?? "")
@@ -35,6 +36,8 @@ export default function ProfilePage() {
   const uid = useAuthUser()?.uid;
   const { profiles, loading, error } = useFamilyMembers();
   const user = profiles.find((p) => p.uid === uid);
+  // Only an Admin manages invites (Firestore rules enforce it too).
+  const isAdmin = user?.role === UserRole.Admin;
 
   if (loading) return <ProfileSkeleton />;
   if (error) return <div className="py-16 text-center text-muted-foreground">Error loading profile</div>;
@@ -78,11 +81,13 @@ export default function ProfilePage() {
         </Panel>
       </div>
 
-      <Panel title="Invite family" description="We email them a link. They join your vault the first time they sign in with Google using this address." delay={140}>
-        <InviteMemberForm familyId={user?.familyId} />
-      </Panel>
+      {isAdmin && (
+        <Panel title="Invite family" description="We email them a link. They join your vault the first time they sign in with Google using this address." delay={140}>
+          <InviteMemberForm familyId={user?.familyId} />
+        </Panel>
+      )}
 
-      <FamilyMembersData members={profiles} />
+      <FamilyMembersData members={profiles} isAdmin={isAdmin} />
 
       <div className="flex justify-center pt-2 animate-rise" style={{ animationDelay: "260ms" }}>
         <Button className="cursor-pointer" variant="destructive" size="lg" onClick={logout}>

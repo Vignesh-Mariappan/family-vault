@@ -18,6 +18,7 @@ FamilyVault: a React 19 + Vite 7 + TypeScript (strict) SPA where a family stores
 | `npm test` | Vitest, once (jsdom, in-memory Firebase fake, ~10 s) |
 | `npm run test:coverage` | Same, with v8 coverage summary |
 | `npm run check` | typecheck + lint + test: run this before every commit |
+| `npm run test:rules` | Firestore + Storage security rules against the real emulators (`rules-tests/`, needs Java 11+). Run it whenever `firestore.rules`, `storage.rules` or a Firestore write changes |
 
 Env (`.env.local`, never committed): `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_ENCRYPTION_KEY`. Tests need none of them.
 
@@ -40,7 +41,9 @@ src/
   config/             static config: built-in categories, category icons
   types/              shared domain types
   test/, __tests__/   test harness and suites
-docs/                 Firestore data model and (stale) rules reference
+docs/                 Firestore data model
+firestore.rules, storage.rules   security rules (the source of truth; deploy by pasting into the Firebase console)
+rules-tests/          rules tests on the emulators
 ```
 
 Dependency direction: `features → hooks → stores → lib`, and `features → services → lib`. Services and stores never import React or features. `components/ui` imports nothing from the app.
@@ -52,6 +55,7 @@ Dependency direction: `features → hooks → stores → lib`, and `features →
 * Each snapshot is **structurally shared** with the previous one (`lib/structuralSharing.ts`): unchanged subtrees keep their identity. So a selector such as `s => s.data?.documents?.PERSONAL` returns the same array when anything else in the user doc changes, and the component does not re-render.
 * Selectors must return **stable references**. Return a field of the document (stable thanks to sharing), or build an object/array and pass `shallowEqual` (or a custom `isEqual`). Define selectors at module level or wrap them in `useCallback`: a new selector function every render defeats the cache.
 * **Writes** go through `services/*`. Components call a service and show toasts. Use `runTransaction` for read-modify-write of arrays (documents, passwords, custom categories).
+* **Security rules** (`firestore.rules`, `storage.rules`) are part of the code. A user writes only their own record and only its content fields (`documents`, `passwords`, `customCategories`, `nickName`, `displayName`, `photoURL`), never `role`, `familyId` or `email`. Family members read each other's records and files. Only an Admin edits `invites`. `members` changes only when an invited new user joins (exactly themselves, consuming exactly their invite); everything else about membership is server-only. A new Firestore write, or a new field, needs a rule change and a test in `rules-tests/`, or it fails in production while the in-memory fake (which has no rules) passes. The UI hides what the rules refuse (others' categories, invite actions for Members).
 * `stores/authStore.ts` holds the one `onAuthStateChanged` listener. When the signed-in account changes it calls `resetDocStore()`, so one account never sees another's cached data.
 
 ### Rendering rules

@@ -4,6 +4,7 @@ import { ArrowUpRight, Plus } from "lucide-react";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { BUILT_IN_CATEGORIES } from "@/config/categories";
+import { useAuthUser } from "@/hooks/useAuth";
 import { useDocSelector, userPath } from "@/hooks/useFirestoreDoc";
 import { useVaultStats } from "@/hooks/useVaultStats";
 import { shallowEqual } from "@/lib/structuralSharing";
@@ -47,6 +48,9 @@ const gridDataEqual = (a: GridData, b: GridData) =>
 export default function CategoryGrid() {
   const { memberid } = useParams<{ memberid: string }>();
   const navigate = useNavigate();
+  // Only the owner changes their categories (Firestore rules enforce it too).
+  const uid = useAuthUser()?.uid;
+  const canModify = !!memberid && uid === memberid;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [newCategoryTitle, setNewCategoryTitle] = useState("");
   const [editOpen, setEditOpen] = useState(false);
@@ -89,10 +93,12 @@ export default function CategoryGrid() {
           <div className="min-w-0 flex-1">
             <SearchInput value={search} onChange={setSearch} placeholder="Search categories" debounce={150} />
           </div>
-          <Button type="button" onClick={() => openAddDrawer()} aria-label="New category" className="h-11 shrink-0 cursor-pointer">
-            <Plus className="h-4 w-4" aria-hidden />
-            <span className="hidden sm:inline">New</span>
-          </Button>
+          {canModify && (
+            <Button type="button" onClick={() => openAddDrawer()} aria-label="New category" className="h-11 shrink-0 cursor-pointer">
+              <Plus className="h-4 w-4" aria-hidden />
+              <span className="hidden sm:inline">New</span>
+            </Button>
+          )}
         </div>
       )}
 
@@ -125,11 +131,11 @@ export default function CategoryGrid() {
               documentCount={documentCounts[category.id] ?? 0}
               className={TILE_CLASS}
               onOpen={openCategory}
-              onEdit={editCategory}
+              onEdit={canModify ? editCategory : undefined}
             />
           ))}
         {/* Add tile: hidden while searching, where it would read as a result. */}
-        {ready && !query && (
+        {ready && canModify && !query && (
           <button
             type="button"
             onClick={() => openAddDrawer()}
@@ -147,29 +153,31 @@ export default function CategoryGrid() {
       {noMatches && (
         <div className="flex flex-col items-center gap-3 py-8 text-center" role="status">
           <p className="text-sm text-muted-foreground">No categories match “{search.trim()}”.</p>
-          <Button type="button" variant="outline" className="cursor-pointer" onClick={() => openAddDrawer(search.trim())}>
-            <Plus className="h-4 w-4" />
-            Create “{search.trim()}”
-          </Button>
+          {canModify && (
+            <Button type="button" variant="outline" className="cursor-pointer" onClick={() => openAddDrawer(search.trim())}>
+              <Plus className="h-4 w-4" />
+              Create “{search.trim()}”
+            </Button>
+          )}
         </div>
       )}
 
-      {memberid && (
+      {canModify && (
         <CategoryDrawer
           open={drawerOpen}
           onClose={() => setDrawerOpen(false)}
-          userId={memberid}
+          userId={memberid!}
           existingCategories={customCategories}
           initialTitle={newCategoryTitle}
         />
       )}
-      {memberid && editing && (
+      {canModify && editing && (
         // keyed by id + last edit so the form always starts from the category's current title/icon
         <CategoryDrawer
           key={`${editing.id}:${editing.updatedAt ?? editing.createdAt}`}
           open={editOpen}
           onClose={() => setEditOpen(false)}
-          userId={memberid}
+          userId={memberid!}
           existingCategories={customCategories}
           category={editing}
         />

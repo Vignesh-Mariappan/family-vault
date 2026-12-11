@@ -24,6 +24,17 @@ npm run demo        # http://localhost:5173, a fictional family, nothing leaves 
 
 Demo mode swaps Firebase for the in-memory fake the tests use (`vite.demo.config.ts`, `demo/`). Add `?login` to the URL to see the sign-in screen.
 
+## Security rules
+
+`firestore.rules` and `storage.rules` are the project's security rules. **Firebase does not read them from the repo**: after any change, publish them.
+
+1. Firebase console → **Firestore Database → Rules**: paste `firestore.rules`, **Publish**.
+2. Firebase console → **Storage → Rules**: paste `storage.rules`, **Publish**. The Storage rules read Firestore (to check family membership); the first time, the console asks to grant that permission: accept it.
+
+(Or, with the Firebase CLI logged in: `npx firebase deploy --only firestore:rules,storage --project <your-project-id>`.)
+
+`npm run test:rules` runs them against the real Firebase emulators (needs Java 11+).
+
 ## Invitation emails
 
 When an Admin invites someone (Profile → Invite family), the address is saved to the family's invites and an HTML invitation is emailed to it from **familyvaultapp@gmail.com** by the Vercel Function `api/send-invite.ts`. The invitee joins the family automatically the first time they sign in with Google using that address. The email's link (`/login?invite=<address>`) makes Google's account picker suggest that address, and a sign-in from the link with **any other account is refused** (signed out, nothing created) with a message naming both addresses, so a stray account can't end up as the Admin of a new, empty vault. If the email fails, the invite still stands; the Admin sees a warning and can use **Resend Invite** in *Vault Invites*.

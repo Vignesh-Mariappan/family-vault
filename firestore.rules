@@ -1,0 +1,93 @@
+rules_version = '2';
+
+// FamilyVault Firestore rules. Deploy: Firebase console → Firestore → Rules
+// (paste this file), or `npx firebase deploy --only firestore:rules`.
+// Tested in rules-tests/ against the emulator: `npm run test:rules`.
+//
+// Model (docs/firestore-data-model.txt):
+//   users/{uid}        one person: role, familyId, documents, passwords, custom categories
+//   families/{id}      createdBy, members (uids), invites (lower-cased emails)
+// Membership (members, role, familyId) is never changed by an ordinary
+// client write, except the two first-sign-in cases below. Everything else
+// will go through the server (Admin SDK bypasses these rules).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    // Google accounts only; invites are matched on the verified, lower-cased address.
+    function myEmail() { return request.auth.token.email.lower(); }
+    function verified() { return request.auth.token.email_verified == true; }
+    function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function familyPath(id) { return /databases/$(database)/documents/families/$(id); }
+    function hasProfile() { return exists(userPath(me())); }
+    function myProfile() { return get(userPath(me())).data; }
+
+    match /users/{uid} {
+      // Yourself, or someone in your family (the family pages read each other's records).
+      allow get: if signedIn()
+        && (uid == me() || (hasProfile() && resource.data.familyId == myProfile().familyId));
+
+      // First sign-in (services/auth.service.ts completeSignIn), one of:
+      //  - Admin of a brand-new family (the family record is created right after);
+      //  - Member of a family that has already added you (you joined it with the
+      //    invite rule below, just before this write).
+      allow create: if signedIn() && uid == me() && verified()
+        && request.resource.data.keys().hasOnly(['email', 'displayName', 'nickName', 'role', 'familyId', 'photoURL'])
+        && request.resource.data.email == myEmail()
+        && request.resource.data.familyId is string
+        && (
+          (request.resource.data.role == 'Admin' && !exists(familyPath(request.resource.data.familyId)))
+          || (request.resource.data.role == 'Member' && me() in get(familyPath(request.resource.data.familyId)).data.members)
+        );
+
+      // Your own content only. Never your role, family or email: no self-promotion to Admin.
+      allow update: if signedIn() && uid == me()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['documents', 'passwords', 'customCategories', 'nickName', 'displayName', 'photoURL']);
+
+      allow list, delete: if false;
+    }
+
+    match /families/{familyId} {
+      function isMember() { return signedIn() && me() in resource.data.members; }
+      function isAdmin() {
+        return isMember() && hasProfile() && myProfile().role == 'Admin' && myProfile().familyId == familyId;
+      }
+      // A new user (no profile yet) whose verified email is invited: adds exactly
+      // themselves to members and removes exactly their own invite.
+      function isJoining() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return signedIn() && verified() && !hasProfile()
+          && myEmail() in before.invites
+          && !(me() in before.members)
+          && after.diff(before).affectedKeys().hasOnly(['members', 'invites'])
+          && after.members.size() == before.members.size() + 1
+          && after.members.toSet() == before.members.toSet().union([me()].toSet())
+          && after.invites.toSet() == before.invites.toSet().difference([myEmail()].toSet());
+      }
+
+      allow get: if isMember();
+
+      // First sign-in looks for families that invited you (and only those).
+      allow list: if signedIn() && verified() && myEmail() in resource.data.invites;
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['createdBy', 'members', 'invites'])
+        && request.resource.data.createdBy == me()
+        && request.resource.data.members == [me()]
+        && request.resource.data.invites == []
+        && hasProfile() && myProfile().role == 'Admin' && myProfile().familyId == familyId;
+
+      // Admins manage invites. Members are only ever added by isJoining();
+      // removing members is done by the server.
+      allow update: if (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['invites']))
+        || isJoining();
+
+      allow delete: if false;
+    }
+
+    // Anything else (including the old families/{id}/documents subcollection): no access.
+  }
+}

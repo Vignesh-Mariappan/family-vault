@@ -1,0 +1,30 @@
+rules_version = '2';
+
+// FamilyVault Cloud Storage rules. Deploy: Firebase console → Storage → Rules
+// (paste this file), or `npx firebase deploy --only storage`.
+// Tested in rules-tests/ against the emulator: `npm run test:rules`.
+//
+// Files live at documents/{ownerUid}/... (services/documents/fileUpload.ts).
+// Note: a download URL with a token (getDownloadURL) is not checked against
+// these rules. These rules govern SDK reads, uploads and deletes.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function profile(uid) { return firestore.get(/databases/(default)/documents/users/$(uid)).data; }
+    function sameFamily(owner) {
+      return firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && firestore.exists(/databases/(default)/documents/users/$(owner))
+        && profile(owner).familyId == profile(request.auth.uid).familyId;
+    }
+
+    match /documents/{owner}/{allPaths=**} {
+      // The owner, or someone in the owner's family.
+      allow read: if signedIn() && (request.auth.uid == owner || sameFamily(owner));
+      // Only the owner uploads or deletes their files; uploads up to 100 MB.
+      allow create, update: if signedIn() && request.auth.uid == owner && request.resource.size < 100 * 1024 * 1024;
+      allow delete: if signedIn() && request.auth.uid == owner;
+    }
+
+    // Anything else: no access.
+  }
+}

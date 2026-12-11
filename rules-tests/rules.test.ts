@@ -1,0 +1,234 @@
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
+import {
+  arrayRemove,
+  arrayUnion,
+  collection,
+  deleteDoc,
+  deleteField,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  setDoc,
+  setLogLevel,
+  updateDoc,
+  where,
+  type Firestore,
+} from "firebase/firestore";
+import { deleteObject, getBytes, ref, uploadBytes, type FirebaseStorage } from "firebase/storage";
+
+/*
+ * The Raman family: maya (Admin), arjun (Member); dave@example.com is invited.
+ * The Other family: zed (Admin). Each test starts from this seed.
+ */
+let env: RulesTestEnvironment;
+
+const PROFILE = { displayName: "", nickName: "" };
+const seed = async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore() as unknown as Firestore;
+    await setDoc(doc(db, "families/raman"), { createdBy: "maya", members: ["maya", "arjun"], invites: ["dave@example.com"] });
+    await setDoc(doc(db, "users/maya"), { ...PROFILE, email: "maya@example.com", role: "Admin", familyId: "raman", documents: {}, passwords: [] });
+    await setDoc(doc(db, "users/arjun"), { ...PROFILE, email: "arjun@example.com", role: "Member", familyId: "raman", documents: { PERSONAL: [] } });
+    await setDoc(doc(db, "families/other"), { createdBy: "zed", members: ["zed"], invites: [] });
+    await setDoc(doc(db, "users/zed"), { ...PROFILE, email: "zed@example.com", role: "Admin", familyId: "other" });
+    const storage = ctx.storage() as unknown as FirebaseStorage;
+    await uploadBytes(ref(storage, "documents/arjun/PERSONAL/d1/passport.pdf"), new Uint8Array([1, 2, 3]));
+  });
+};
+
+const as = (uid: string, email = `${uid}@example.com`, verified = true) => {
+  const ctx = env.authenticatedContext(uid, { email, email_verified: verified });
+  return { db: ctx.firestore() as unknown as Firestore, storage: ctx.storage() as unknown as FirebaseStorage };
+};
+const anon = () => {
+  const ctx = env.unauthenticatedContext();
+  return { db: ctx.firestore() as unknown as Firestore, storage: ctx.storage() as unknown as FirebaseStorage };
+};
+
+beforeAll(async () => {
+  setLogLevel("silent"); // the denials below are expected
+  env = await initializeTestEnvironment({
+    projectId: "demo-familyvault",
+    firestore: { rules: readFileSync("firestore.rules", "utf8"), host: "127.0.0.1", port: 8080 },
+    storage: { rules: readFileSync("storage.rules", "utf8"), host: "127.0.0.1", port: 9199 },
+  });
+});
+afterAll(() => env?.cleanup());
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.clearStorage();
+  await seed();
+});
+
+describe("users/{uid}", () => {
+  it("you can read yourself and your family, not other families or anonymously", async () => {
+    const { db } = as("arjun");
+    await assertSucceeds(getDoc(doc(db, "users/arjun")));
+    await assertSucceeds(getDoc(doc(db, "users/maya")));
+    await assertFails(getDoc(doc(db, "users/zed")));
+    await assertFails(getDoc(doc(anon().db, "users/arjun")));
+  });
+
+  it("you can change your own documents, passwords, categories and nickname", async () => {
+    const { db } = as("arjun");
+    const me = doc(db, "users/arjun");
+    await assertSucceeds(updateDoc(me, { "documents.PERSONAL": arrayUnion({ id: "d1", title: "Passport" }) }));
+    await assertSucceeds(updateDoc(me, { "documents.c_x": deleteField() }));
+    await assertSucceeds(updateDoc(me, { passwords: arrayUnion({ id: "p1" }) }));
+    await assertSucceeds(updateDoc(me, { customCategories: [{ id: "c_1", title: "Insurance" }] }));
+    await assertSucceeds(updateDoc(me, { nickName: "AJ" }));
+  });
+
+  it("nobody can make themselves Admin, switch family or change their email", async () => {
+    const { db } = as("arjun");
+    const me = doc(db, "users/arjun");
+    await assertFails(updateDoc(me, { role: "Admin" }));
+    await assertFails(updateDoc(me, { familyId: "other" }));
+    await assertFails(updateDoc(me, { email: "maya@example.com" }));
+    await assertFails(setDoc(me, { email: "arjun@example.com", role: "Admin", familyId: "raman" }));
+  });
+
+  it("nobody can change another member's record, or delete or list records", async () => {
+    const { db } = as("maya"); // even the Admin
+    await assertFails(updateDoc(doc(db, "users/arjun"), { "documents.PERSONAL": [] }));
+    await assertFails(updateDoc(doc(db, "users/arjun"), { role: "Admin" }));
+    await assertFails(deleteDoc(doc(db, "users/arjun")));
+    await assertFails(deleteDoc(doc(as("arjun").db, "users/arjun")));
+    await assertFails(getDocs(collection(db, "users")));
+  });
+});
+
+describe("first sign-in, not invited (services/auth.service.ts completeSignIn)", () => {
+  it("creates an Admin profile, then the family", async () => {
+    const { db } = as("newbie");
+    await assertSucceeds(setDoc(doc(db, "users/newbie"), { ...PROFILE, email: "newbie@example.com", role: "Admin", familyId: "fam_new" }));
+    await assertSucceeds(setDoc(doc(db, "families/fam_new"), { createdBy: "newbie", members: ["newbie"], invites: [] }));
+  });
+
+  it("cannot claim Admin of an existing family", async () => {
+    await assertFails(setDoc(doc(as("newbie").db, "users/newbie"), { ...PROFILE, email: "newbie@example.com", role: "Admin", familyId: "raman" }));
+  });
+
+  it("cannot create someone else's profile, or one with another email", async () => {
+    const { db } = as("newbie");
+    await assertFails(setDoc(doc(db, "users/victim"), { ...PROFILE, email: "newbie@example.com", role: "Admin", familyId: "f2" }));
+    await assertFails(setDoc(doc(db, "users/newbie"), { ...PROFILE, email: "maya@example.com", role: "Admin", familyId: "f2" }));
+  });
+
+  it("cannot create a family with other members, invites or another creator", async () => {
+    const { db } = as("newbie");
+    await setDoc(doc(db, "users/newbie"), { ...PROFILE, email: "newbie@example.com", role: "Admin", familyId: "f2" });
+    await assertFails(setDoc(doc(db, "families/f2"), { createdBy: "newbie", members: ["newbie", "maya"], invites: [] }));
+    await assertFails(setDoc(doc(db, "families/f2"), { createdBy: "newbie", members: ["newbie"], invites: ["x@example.com"] }));
+    await assertFails(setDoc(doc(db, "families/f2"), { createdBy: "maya", members: ["newbie"], invites: [] }));
+    await assertFails(setDoc(doc(db, "families/f3"), { createdBy: "newbie", members: ["newbie"], invites: [] })); // not their familyId
+  });
+});
+
+describe("first sign-in, invited", () => {
+  const joinRaman = (db: Firestore) =>
+    updateDoc(doc(db, "families/raman"), { members: arrayUnion("dave"), invites: arrayRemove("dave@example.com") });
+
+  it("finds the inviting family, joins it, then creates a Member profile", async () => {
+    const { db } = as("dave", "dave@example.com");
+    const found = await assertSucceeds(getDocs(query(collection(db, "families"), where("invites", "array-contains", "dave@example.com"))));
+    expect(found.docs.map((d) => d.id)).toEqual(["raman"]);
+    await assertSucceeds(joinRaman(db));
+    await assertSucceeds(setDoc(doc(db, "users/dave"), { ...PROFILE, email: "dave@example.com", role: "Member", familyId: "raman" }));
+    await assertSucceeds(getDoc(doc(db, "families/raman")));
+  });
+
+  it("Google may return the email in mixed case", async () => {
+    const { db } = as("dave", "Dave@Example.com");
+    await assertSucceeds(joinRaman(db));
+  });
+
+  it("cannot search for other families' invites", async () => {
+    const { db } = as("dave", "dave@example.com");
+    await assertFails(getDocs(collection(db, "families")));
+    await assertFails(getDocs(query(collection(db, "families"), where("invites", "array-contains", "someone@example.com"))));
+  });
+
+  it("cannot join uninvited, with an unverified email, or once they have a profile", async () => {
+    await assertFails(joinRaman(as("dave", "eve@example.com").db));
+    await assertFails(joinRaman(as("dave", "dave@example.com", false).db));
+    await assertFails(
+      updateDoc(doc(as("zed", "dave@example.com").db, "families/raman"), { members: arrayUnion("zed"), invites: arrayRemove("dave@example.com") })
+    );
+  });
+
+  it("cannot bring anyone else in, remove members or keep the invite", async () => {
+    const { db } = as("dave", "dave@example.com");
+    const fam = doc(db, "families/raman");
+    await assertFails(updateDoc(fam, { members: arrayUnion("dave", "mallory"), invites: arrayRemove("dave@example.com") }));
+    await assertFails(updateDoc(fam, { members: ["dave"], invites: [] }));
+    await assertFails(updateDoc(fam, { members: arrayUnion("dave") }));
+  });
+
+  it("cannot create a Member profile for a family that hasn't added them", async () => {
+    await assertFails(setDoc(doc(as("dave", "dave@example.com").db, "users/dave"), { ...PROFILE, email: "dave@example.com", role: "Member", familyId: "raman" }));
+  });
+});
+
+describe("families/{id}", () => {
+  it("members can read their family; others cannot", async () => {
+    await assertSucceeds(getDoc(doc(as("arjun").db, "families/raman")));
+    await assertFails(getDoc(doc(as("zed").db, "families/raman")));
+    await assertFails(getDoc(doc(anon().db, "families/raman")));
+  });
+
+  it("the Admin adds and removes invites", async () => {
+    const fam = doc(as("maya").db, "families/raman");
+    await assertSucceeds(updateDoc(fam, { invites: arrayUnion("eve@example.com") }));
+    await assertSucceeds(updateDoc(fam, { invites: arrayRemove("dave@example.com") }));
+  });
+
+  it("a Member cannot invite, and an Admin cannot invite into another family", async () => {
+    await assertFails(updateDoc(doc(as("arjun").db, "families/raman"), { invites: arrayUnion("eve@example.com") }));
+    await assertFails(updateDoc(doc(as("zed").db, "families/raman"), { invites: arrayUnion("eve@example.com") }));
+  });
+
+  it("even the Admin cannot change members or the creator, or delete the family (server only)", async () => {
+    const fam = doc(as("maya").db, "families/raman");
+    await assertFails(updateDoc(fam, { members: arrayRemove("arjun") }));
+    await assertFails(updateDoc(fam, { members: arrayUnion("zed") }));
+    await assertFails(updateDoc(fam, { createdBy: "arjun" }));
+    await assertFails(deleteDoc(fam));
+  });
+
+  it("the old documents subcollection is closed", async () => {
+    await assertFails(getDoc(doc(as("maya").db, "families/raman/documents/x")));
+    await assertFails(setDoc(doc(as("maya").db, "families/raman/documents/x"), { title: "x" }));
+  });
+});
+
+describe("Storage documents/{owner}/...", () => {
+  const FILE = "documents/arjun/PERSONAL/d1/passport.pdf";
+
+  it("the owner uploads, reads and deletes their files", async () => {
+    const { storage } = as("arjun");
+    await assertSucceeds(uploadBytes(ref(storage, "documents/arjun/PERSONAL/d2/a.pdf"), new Uint8Array([1])));
+    await assertSucceeds(getBytes(ref(storage, FILE)));
+    await assertSucceeds(deleteObject(ref(storage, FILE)));
+  });
+
+  it("family members can read, but not upload into or delete from someone else's folder", async () => {
+    const { storage } = as("maya");
+    await assertSucceeds(getBytes(ref(storage, FILE)));
+    await assertFails(uploadBytes(ref(storage, "documents/arjun/PERSONAL/d9/x.pdf"), new Uint8Array([1])));
+    await assertFails(deleteObject(ref(storage, FILE)));
+  });
+
+  it("other families and anonymous visitors get nothing", async () => {
+    await assertFails(getBytes(ref(as("zed").storage, FILE)));
+    await assertFails(getBytes(ref(anon().storage, FILE)));
+    await assertFails(uploadBytes(ref(anon().storage, "documents/anon/x.pdf"), new Uint8Array([1])));
+  });
+
+  it("nothing outside documents/ is readable or writable", async () => {
+    await assertFails(uploadBytes(ref(as("arjun").storage, "public/x.txt"), new Uint8Array([1])));
+  });
+});

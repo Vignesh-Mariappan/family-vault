@@ -51,14 +51,10 @@ What was done in the refactor, what is still wrong, and what to do next, ordered
 1. **The vault encryption key ships in the JS bundle.** `VITE_*` variables are inlined at build time, so anyone who loads the site can read `VITE_ENCRYPTION_KEY` and decrypt every stored password. Today the AES layer is obfuscation, not protection.
    *Fix:* derive a per-user key client-side from a vault passphrase (PBKDF2/Argon2 via WebCrypto, salt stored per user, key never persisted), or move decryption behind a Cloud Function with per-user KMS keys. Replace crypto-js with WebCrypto (AES-GCM, authenticated) at the same time. Plan a migration: decrypt with the old key, re-encrypt with the new one on first unlock.
 2. **Passwords live in `users/{uid}.passwords`.** Every family member who can read your user doc (needed to list your documents) downloads your encrypted vault too. Move them to `users/{uid}/private/vault` (or a `vaults/{uid}` collection) with owner-only rules. This also shrinks the user doc every member streams.
-3. **`docs/firestore-rules-reference.txt` contradicts the app**, so the deployed rules must be different (or the app is broken in production):
-   * `users/{uid}` read is owner-only, but Home, Categories and the vault read other members' user docs.
-   * `isFamilyMember` checks `familyId in ...members` instead of `request.auth.uid in ...members`: it is always false, or a bug.
-   * `families/{id}` update is Admin-only, but an invited user claims their invite by updating `members`/`invites` at first sign-in.
-   * Pull the deployed rules into the repo (`firebase.json` + `firestore.rules` + `storage.rules`) and add rules tests with `@firebase/rules-unit-testing` against the emulator. Don't trust either version until then.
-4. **Invite claiming is client-side.** Anyone who signs in with an invited email joins the family; the first matching family wins if two families invite the same address. Do it in a Cloud Function (or a rule that pins the update to `members + [auth.uid]` and `invites - [auth.token.email]` with `email_verified`).
-5. **Every member sees the invite form**, but only Admins can update the family under the rules reference. Hide it for Members, or let Members invite on purpose and say so in the rules.
-6. Storage rules aren't in the repo at all; check that `documents/{uid}/**` is readable only by that user's family.
+3. ~~Rules not in the repo.~~ **Done:** `firestore.rules` and `storage.rules` are in the repo, with emulator tests in `rules-tests/` (`npm run test:rules`). The live rules turned out to be fully open (`allow read, write: if true`); publish the repo's rules (README → Security rules).
+4. ~~Invite claiming is unchecked.~~ **Done in the rules:** a join must add exactly `auth.uid` and remove exactly the verified `auth.token.email`, only for a user with no profile yet. Still open: if two families invite the same address, the first match wins.
+5. ~~Every member sees the invite form.~~ **Done:** Admin only, in the UI and the rules.
+6. ~~Storage rules missing.~~ **Done:** `documents/{owner}/**` is readable by the owner's family and writable only by the owner. Download URLs with tokens still bypass rules: switch file reads to the SDK before relying on removal to cut off access.
 
 ## 3. Correctness and UX debt
 
@@ -71,7 +67,7 @@ What was done in the refactor, what is still wrong, and what to do next, ordered
 
 ## 4. Next steps, in order
 
-1. Security items 1–3 (key handling, vault location, rules in repo + rules tests).
+1. Security items 1, 2 and 6 (key handling, vault location, tokened download URLs).
 2. CI: GitHub Actions running `npm ci && npm run check && npm run build` on every PR.
 3. Documents → subcollection migration (with a one-off migration script and dual-read period).
 4. Catch-all route, listener retry, scanner tests.

@@ -53,7 +53,7 @@ function MembersList({ members }: { members: readonly UserProfile[] }) {
   );
 }
 
-function InvitesTable({ familyId, invites }: { familyId: string; invites: readonly string[] }) {
+function InvitesTable({ familyId, invites, isAdmin }: { familyId: string; invites: readonly string[]; isAdmin: boolean }) {
   const handleDelete = async (email: string) => {
     try {
       await removeInvite(familyId, email);
@@ -97,41 +97,43 @@ function InvitesTable({ familyId, invites }: { familyId: string; invites: readon
                     <span className="truncate">{email}</span>
                     <span className="kicker hidden sm:inline">pending</span>
                   </span>
-                  <span className="flex shrink-0 items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Resend Invite"
-                      title="Resend invitation email"
-                      className="cursor-pointer rounded-full"
-                      disabled={resending === email}
-                      onClick={() => handleResend(email)}
-                    >
-                      <RotateCw className={resending === email ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-                    </Button>
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <Button variant="ghost" size="icon" aria-label="Delete Invite" className="cursor-pointer rounded-full text-destructive hover:bg-destructive hover:text-white">
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-64">
-                        <div className="flex flex-col items-center gap-4">
-                          <span className="text-center text-sm">Are you sure you want to remove the invitation?</span>
-                          <div className="flex gap-2">
-                            <PopoverClose asChild>
-                              <Button className="cursor-pointer" variant="ghost" size="sm">
-                                No
+                  {isAdmin && (
+                    <span className="flex shrink-0 items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Resend Invite"
+                        title="Resend invitation email"
+                        className="cursor-pointer rounded-full"
+                        disabled={resending === email}
+                        onClick={() => handleResend(email)}
+                      >
+                        <RotateCw className={resending === email ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+                      </Button>
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <Button variant="ghost" size="icon" aria-label="Delete Invite" className="cursor-pointer rounded-full text-destructive hover:bg-destructive hover:text-white">
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-64">
+                          <div className="flex flex-col items-center gap-4">
+                            <span className="text-center text-sm">Are you sure you want to remove the invitation?</span>
+                            <div className="flex gap-2">
+                              <PopoverClose asChild>
+                                <Button className="cursor-pointer" variant="ghost" size="sm">
+                                  No
+                                </Button>
+                              </PopoverClose>
+                              <Button variant="destructive" size="sm" className="cursor-pointer" onClick={() => handleDelete(email)}>
+                                Yes
                               </Button>
-                            </PopoverClose>
-                            <Button variant="destructive" size="sm" className="cursor-pointer" onClick={() => handleDelete(email)}>
-                              Yes
-                            </Button>
+                            </div>
                           </div>
-                        </div>
-                      </PopoverContent>
-                    </Popover>
-                  </span>
+                        </PopoverContent>
+                      </Popover>
+                    </span>
+                  )}
                 </TableCell>
               </TableRow>
             ))}
@@ -142,14 +144,14 @@ function InvitesTable({ familyId, invites }: { familyId: string; invites: readon
   );
 }
 
-export default function FamilyMembersData({ members }: { members: readonly UserProfile[] }) {
+export default function FamilyMembersData({ members, isAdmin }: { members: readonly UserProfile[]; isAdmin: boolean }) {
   const { familyId } = useFamilyId();
   const { data: family } = useFamilyDoc();
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-2">
       <MembersList members={members} />
-      {familyId && family?.invites && <InvitesTable familyId={familyId} invites={family.invites} />}
+      {familyId && family?.invites && <InvitesTable familyId={familyId} invites={family.invites} isAdmin={isAdmin} />}
     </div>
   );
 }
