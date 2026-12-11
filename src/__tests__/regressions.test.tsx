@@ -125,3 +125,19 @@ describe("password vault", () => {
     expect(within(card).getByText("two.example")).toBeInTheDocument();
   });
 });
+
+describe("layout", () => {
+  // The category page's header glow extends 10rem past each side. Unclipped,
+  // it widened the page on phones (546px on a 402px screen) and the whole page
+  // slid sideways. jsdom has no layout, so this checks the clip is there; the
+  // overflow itself was measured in a real browser.
+  it("the signed-in shell clips horizontal overflow, without breaking the sticky header", async () => {
+    seedFamily();
+    renderApp("/categories/alice/personal");
+    const header = await screen.findByRole("banner");
+    const shell = header.parentElement!;
+    expect(shell).toHaveClass("overflow-x-clip");
+    // overflow hidden would make the shell a scroll container and unstick the header.
+    expect(shell).not.toHaveClass("overflow-hidden");
+  });
+});

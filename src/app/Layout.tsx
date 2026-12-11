@@ -35,7 +35,9 @@ export default function Layout() {
   }, [pathname]);
 
   return (
-    <div className="relative min-h-dvh flex flex-col">
+    // overflow-x-clip: decorative glows (e.g. the category header) may extend past the screen
+    // without widening the page. clip, not hidden: hidden would break the sticky header.
+    <div className="relative min-h-dvh flex flex-col overflow-x-clip">
       <div className="app-canvas" />
       <FamilyChangeNotice />
       <Header />
