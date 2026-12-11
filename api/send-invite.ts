@@ -92,7 +92,8 @@ export interface InviteEmail {
 export function buildInviteEmail({ inviterName, inviterEmail, inviteeEmail, link }: InviteEmail): MailMessage {
   const who = inviterName || inviterEmail || "A family member";
   const subject = `${who} invited you to their FamilyVault`;
-  const loginUrl = `${link}/login`;
+  // ?invite= makes sign-in pre-select this account and refuse any other (src/lib/invite.ts).
+  const loginUrl = `${link}/login?invite=${encodeURIComponent(inviteeEmail)}`;
   const e = {
     who: escapeHtml(who),
     inviterEmail: escapeHtml(inviterEmail),
@@ -155,7 +156,7 @@ ${step(2, "Sign in with Google", `Use <strong style="color:#14161a;">${e.invitee
 ${step(3, "You're in", `You join ${e.who}'s family automatically and can see what they share with you.`)}
               </table>
               <div style="margin-top:8px;padding:14px 16px;border-radius:14px;background:#fff6e5;font:400 14px/20px 'Helvetica Neue',Arial,sans-serif;color:#6b4a12;">
-                <strong>Use this exact Google account.</strong> Signing in with a different address creates a separate, empty vault instead of joining this family.
+                <strong>Use this exact Google account.</strong> FamilyVault will only let you join as ${e.invitee}, so pick that account when Google asks.
               </div>
             </td>
           </tr>
@@ -180,7 +181,7 @@ ${step(3, "You're in", `You join ${e.who}'s family automatically and can see wha
     `2. Sign in with Google using ${inviteeEmail}, the address this email was sent to.`,
     `3. You join ${who}'s family automatically.`,
     "",
-    "Use this exact Google account: signing in with a different address creates a separate, empty vault.",
+    `Use this exact Google account: FamilyVault only lets you join as ${inviteeEmail}.`,
     "",
     "Not expecting this? Ignore it: nothing happens unless you sign in.",
   ].join("\n");

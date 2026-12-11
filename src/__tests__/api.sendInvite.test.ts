@@ -51,7 +51,9 @@ describe("POST /api/send-invite", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].to).toBe("dave@example.com");
     expect(sent[0].subject).toBe("Alice Admin invited you to their FamilyVault");
-    expect(sent[0].html).toContain('href="https://family.example.app/login"');
+    // The link names the invited address, so sign-in can insist on that account.
+    expect(sent[0].html).toContain('href="https://family.example.app/login?invite=dave%40example.com"');
+    expect(sent[0].text).toContain("https://family.example.app/login?invite=dave%40example.com");
     expect(sent[0].text).toContain("Sign in with Google using dave@example.com");
     expect(deps.sendMail).toHaveBeenCalledWith(expect.anything(), ENV);
   });

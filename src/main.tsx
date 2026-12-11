@@ -10,7 +10,7 @@ import { readLocal, STORAGE_KEYS } from "./lib/localStore";
 import { captureInstallPrompt } from "./lib/installPrompt";
 import { toast } from "sonner";
 import { registerServiceWorker } from "./lib/pwa";
-import { resumeRedirectSignIn } from "./services/auth.service";
+import { InviteSignInError, resumeRedirectSignIn, signInErrorMessage } from "./services/auth.service";
 import { applyStoredTheme } from "./lib/theme";
 
 applyStoredTheme();
@@ -45,5 +45,6 @@ void registerServiceWorker();
 // Back from Google after a redirect sign-in (installed iOS app, blocked popup).
 resumeRedirectSignIn().catch((error) => {
   console.error("Redirect sign-in failed:", error);
-  toast.error("Sign-in didn't finish. Please try again.");
+  const invite = error instanceof InviteSignInError;
+  toast.error(signInErrorMessage(error, "Sign-in didn't finish. Please try again."), invite ? { duration: 20_000 } : undefined);
 });

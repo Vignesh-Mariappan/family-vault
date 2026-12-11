@@ -1,14 +1,15 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate, type Location } from "react-router-dom";
 import { FcGoogle } from "react-icons/fc";
-import { ArrowUpRight, Fingerprint, ShieldCheck, Users } from "lucide-react";
+import { ArrowUpRight, Fingerprint, MailCheck, ShieldCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 import { VaultDial } from "@/components/brand/VaultDial";
 import { VaultMark, Wordmark } from "@/components/brand/VaultMark";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { useAuthUser } from "@/hooks/useAuth";
-import { isSignInCancelled, loginWithGoogle } from "@/services/auth.service";
+import { readInvitedEmail } from "@/lib/invite";
+import { InviteSignInError, isSignInCancelled, loginWithGoogle, logout, signInErrorMessage } from "@/services/auth.service";
 
 /** What people actually keep in here; scrolls past like a ticker. */
 const TICKER: { label: string; hue: number }[] = [
@@ -31,28 +32,86 @@ const PROMISES = [
 /** Staggered entrance: each block rises a little after the previous one. */
 const rise = (step: number) => ({ style: { animationDelay: `${120 + step * 90}ms` } });
 
+interface InviteNoticeProps {
+  invitedEmail: string;
+  error: string | null;
+  /** Someone else is already signed in on this device. */
+  otherAccount: string | null;
+  onSwitchAccount: () => void;
+  onContinue: () => void;
+}
+
+/** Shown when the page was opened from an invitation email (/login?invite=...). */
+function InviteNotice({ invitedEmail, error, otherAccount, onSwitchAccount, onContinue }: InviteNoticeProps) {
+  return (
+    <div className="panel flex flex-col gap-2 p-4 text-left animate-rise" {...rise(3)}>
+      <p className="kicker inline-flex items-center gap-2 text-signal">
+        <MailCheck className="h-3.5 w-3.5" aria-hidden />
+        You're invited
+      </p>
+      {otherAccount ? (
+        <>
+          <p className="text-sm">
+            You're signed in as <strong className="break-all">{otherAccount}</strong>, but this invitation is for{" "}
+            <strong className="break-all">{invitedEmail}</strong>.
+          </p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Button size="sm" className="cursor-pointer" onClick={onSwitchAccount}>
+              Switch account
+            </Button>
+            <Button size="sm" variant="ghost" className="cursor-pointer" onClick={onContinue}>
+              Continue as {otherAccount}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <p className="text-sm">
+          Sign in with Google as <strong className="break-all">{invitedEmail}</strong> to join your family's vault.
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function LoginPage() {
   const user = useAuthUser();
   const navigate = useNavigate();
   const location = useLocation();
   const [signingIn, setSigningIn] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const invitedEmail = readInvitedEmail(location.search);
+  // Opened an invitation on a device where someone else is signed in (a shared family laptop).
+  const otherAccount =
+    invitedEmail && user && !signingIn && user.email?.toLowerCase() !== invitedEmail ? (user.email ?? "another account") : null;
 
-  useEffect(() => {
-    if (!user) return;
+  const leave = useCallback(() => {
     // Return to the page ProtectedRoute redirected from (refresh / deep link).
     const from = (location.state as { from?: Location } | null)?.from;
     const target = from && from.pathname !== "/login" ? `${from.pathname}${from.search}${from.hash}` : "/";
     navigate(target, { replace: true });
-  }, [user, navigate, location.state]);
+  }, [navigate, location.state]);
+
+  useEffect(() => {
+    // Wait for sign-in to finish: an invitation sign-in can still be refused (and signed out).
+    if (!user || signingIn || otherAccount) return;
+    leave();
+  }, [user, signingIn, otherAccount, leave]);
 
   const handleSignIn = async () => {
     setSigningIn(true);
+    setInviteError(null);
     try {
-      await loginWithGoogle();
+      await loginWithGoogle({ invitedEmail });
     } catch (error) {
-      if (!isSignInCancelled(error)) {
+      if (error instanceof InviteSignInError) setInviteError(signInErrorMessage(error));
+      else if (!isSignInCancelled(error)) {
         console.error("Sign-in failed:", error);
-        toast.error("Sign-in failed. Please check your connection and try again.");
+        toast.error(signInErrorMessage(error));
       }
     } finally {
       setSigningIn(false);
@@ -95,17 +154,30 @@ export default function LoginPage() {
             Store IDs, records and passwords for the whole family, find them in seconds, scan new ones with your phone.
           </p>
 
-          <div className="flex flex-col items-center gap-3 sm:flex-row lg:justify-start sm:justify-center animate-rise" {...rise(3)}>
-            <Button size="lg" onClick={handleSignIn} disabled={signingIn} className="sheen w-full cursor-pointer sm:w-auto">
-              {signingIn ? "Unlocking…" : "Unlock Your Vault with"}
-              <span className="grid h-7 w-7 place-items-center rounded-full bg-white">
-                <FcGoogle className="h-4 w-4" />
+          {invitedEmail && (
+            <InviteNotice
+              invitedEmail={invitedEmail}
+              error={inviteError}
+              otherAccount={otherAccount}
+              onSwitchAccount={logout}
+              onContinue={leave}
+            />
+          )}
+
+          {!otherAccount && (
+            <div className="flex flex-col items-center gap-3 sm:flex-row lg:justify-start sm:justify-center animate-rise" {...rise(3)}>
+              <Button size="lg" onClick={handleSignIn} disabled={signingIn} className="sheen w-full cursor-pointer sm:w-auto">
+                {signingIn ? "Unlocking…" : "Unlock Your Vault with"}
+                <span className="grid h-7 w-7 place-items-center rounded-full bg-white">
+                  <FcGoogle className="h-4 w-4" />
+                </span>
+              </Button>
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                {invitedEmail ? "Use the Google account the invitation was sent to" : "New here? Signing in creates your family vault"}
+                <ArrowUpRight className="h-3 w-3" />
               </span>
-            </Button>
-            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-              New here? Signing in creates your family vault <ArrowUpRight className="h-3 w-3" />
-            </span>
-          </div>
+            </div>
+          )}
 
           <ul className="flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-muted-foreground lg:justify-start animate-rise" {...rise(4)}>
             {PROMISES.map(({ Icon, text }) => (

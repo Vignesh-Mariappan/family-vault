@@ -4,11 +4,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { isValidEmail } from "@/lib/invite";
 import { inviteMember } from "@/services/family.service";
-
-/** The same pattern zod's z.string().email() used before (zod/v4 "practical" email regex). */
-const EMAIL_PATTERN = /^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/;
-const isValidEmail = (email: string) => EMAIL_PATTERN.test(email);
 
 export default function InviteMemberForm({ familyId }: { familyId: string | undefined }) {
   const [email, setEmail] = useState("");

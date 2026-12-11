@@ -26,7 +26,7 @@ Demo mode swaps Firebase for the in-memory fake the tests use (`vite.demo.config
 
 ## Invitation emails
 
-When an Admin invites someone (Profile → Invite family), the address is saved to the family's invites and an HTML invitation is emailed to it from **familyvaultapp@gmail.com** by the Vercel Function `api/send-invite.ts`. The invitee joins the family automatically the first time they sign in with Google using that address. If the email fails, the invite still stands; the Admin sees a warning and can use **Resend Invite** in *Vault Invites*.
+When an Admin invites someone (Profile → Invite family), the address is saved to the family's invites and an HTML invitation is emailed to it from **familyvaultapp@gmail.com** by the Vercel Function `api/send-invite.ts`. The invitee joins the family automatically the first time they sign in with Google using that address. The email's link (`/login?invite=<address>`) makes Google's account picker suggest that address, and a sign-in from the link with **any other account is refused** (signed out, nothing created) with a message naming both addresses, so a stray account can't end up as the Admin of a new, empty vault. If the email fails, the invite still stands; the Admin sees a warning and can use **Resend Invite** in *Vault Invites*.
 
 One-time setup:
 
