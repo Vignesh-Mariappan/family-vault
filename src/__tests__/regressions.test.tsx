@@ -136,6 +136,18 @@ describe("password vault", () => {
 });
 
 describe("layout", () => {
+  // With a "Passwords" label next to it, "Document Vault" on your own card
+  // wrapped onto two lines. The password link is just the key now.
+  it("your own card: the password link is the key icon only, and Document Vault stays on one line", async () => {
+    seedFamily();
+    renderApp("/");
+    const vault = await screen.findByRole("link", { name: "Password Vault" });
+    expect(vault).toHaveTextContent(/^$/);
+    expect(vault.querySelector(".lucide-key-round")).not.toBeNull();
+    const card = vault.closest("article")!;
+    expect(within(card).getByRole("link", { name: /document vault/i })).toHaveClass("whitespace-nowrap");
+  });
+
   // The category page's header glow extends 10rem past each side. Unclipped,
   // it widened the page on phones (546px on a 402px screen) and the whole page
   // slid sideways. jsdom has no layout, so this checks the clip is there; the

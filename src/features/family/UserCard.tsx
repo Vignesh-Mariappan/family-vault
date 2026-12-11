@@ -51,7 +51,7 @@ function UserCard({ member, index, isCurrentUser }: UserCardProps) {
         <Link
           to={`/categories/${member.uid}/`}
           state={linkState}
-          className="group/link flex h-11 flex-1 items-center justify-between rounded-full bg-foreground pl-4 pr-1.5 text-sm font-semibold text-background transition-transform active:scale-[0.98] outline-none focus-visible:ring-4 focus-visible:ring-signal/30"
+          className="group/link flex h-11 min-w-0 flex-1 items-center justify-between gap-2 whitespace-nowrap rounded-full bg-foreground pl-4 pr-1.5 text-sm font-semibold text-background transition-transform active:scale-[0.98] outline-none focus-visible:ring-4 focus-visible:ring-signal/30"
         >
           Document Vault
           <span className="grid h-8 w-8 place-items-center rounded-full bg-primary text-primary-foreground transition-transform group-hover/link:rotate-45">
@@ -64,10 +64,9 @@ function UserCard({ member, index, isCurrentUser }: UserCardProps) {
             state={linkState}
             aria-label="Password Vault"
             title="Password Vault"
-            className="flex h-11 items-center gap-2 rounded-full border border-foreground/15 bg-background/40 px-4 text-sm font-semibold backdrop-blur transition-colors hover:bg-background/70 outline-none focus-visible:ring-4 focus-visible:ring-signal/30"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-foreground/15 bg-background/40 backdrop-blur transition-colors hover:bg-background/70 outline-none focus-visible:ring-4 focus-visible:ring-signal/30"
           >
             <KeyRound className="h-4 w-4" aria-hidden />
-            <span className="hidden min-[400px]:inline">Passwords</span>
           </Link>
         )}
       </div>
