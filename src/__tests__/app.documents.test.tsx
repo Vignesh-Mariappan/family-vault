@@ -81,13 +81,29 @@ describe("Category documents page", () => {
     expect(screen.getAllByRole("button", { name: "Download as zip" })).toHaveLength(2);
   });
 
-  it("hides Edit and Delete on another member's documents", async () => {
+  it("hides Upload, Edit and Delete on another member's documents", async () => {
     seedFamily();
     renderApp("/categories/bob/health");
     await screen.findByText("Blood report");
+    expect(screen.queryByRole("button", { name: "Upload Document" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit document" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete document" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "View files" })).toBeInTheDocument();
+  });
+
+  it("an empty category of another member offers no upload", async () => {
+    seedFamily();
+    renderApp("/categories/bob/personal");
+    expect(await screen.findByText(/no personal documents uploaded yet/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /add the first one/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Upload Document" })).not.toBeInTheDocument();
+  });
+
+  it("your own empty category offers the upload", async () => {
+    seedFamily();
+    renderApp("/categories/alice/home");
+    expect(await screen.findByRole("button", { name: /add the first one/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload Document" })).toBeInTheDocument();
   });
 
   it("lists a document's files in the View dialog", async () => {

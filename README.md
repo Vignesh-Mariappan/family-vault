@@ -52,6 +52,16 @@ The function only sends when the request carries a valid Firebase ID token of an
 
 `npm run dev` has no `/api`, so inviting there saves the invite and shows the "email couldn't be sent" warning; `npm run demo` pretends the email was sent. Use `vercel dev` to run the function locally.
 
+## Removing a member
+
+An Admin can remove a Member from Profile → *Vault Members* → **Remove**. The member is moved to a vault of their own (they become its Admin) and **keeps everything they stored**; the family can no longer see it, and they can no longer see the family. They're emailed (if invitation emails are set up). To come back they need a new invitation. Admins can't be removed, and can't remove themselves.
+
+This runs in the Vercel Function `api/remove-member.ts` with the Firebase Admin SDK, because the security rules don't let any browser change family membership. One-time setup:
+
+1. Firebase console → ⚙ Project settings → **Service accounts** → **Generate new private key** (downloads a JSON file).
+2. Vercel → Project → Settings → Environment Variables: `FIREBASE_SERVICE_ACCOUNT` = the whole JSON, Production and Preview, **Sensitive**. Redeploy.
+3. Delete the downloaded file. It is a master key to the project: never commit or share it. If it leaks, delete it in Google Cloud Console → IAM → Service Accounts → Keys.
+
 ## Install on your phone (PWA)
 
 FamilyVault is an installable web app. It needs to be served over HTTPS (any Vercel deployment is).
