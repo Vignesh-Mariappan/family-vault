@@ -62,6 +62,14 @@ This runs in the Vercel Function `api/remove-member.ts` with the Firebase Admin 
 2. Vercel → Project → Settings → Environment Variables: `FIREBASE_SERVICE_ACCOUNT` = the whole JSON, Production and Preview, **Sensitive**. Redeploy.
 3. Delete the downloaded file. It is a master key to the project: never commit or share it. If it leaks, delete it in Google Cloud Console → IAM → Service Accounts → Keys.
 
+**Old file links are switched off.** A file's download link works for anyone who has it, whatever the security rules say. So when someone is removed, the server gives every file of everyone who was in that family a new link and saves the new links. The removed member's saved links stop working, and the family keeps going with the new ones without noticing. (This needs `VITE_FIREBASE_STORAGE_BUCKET`, which the app already has, to be available to functions; Vercel shares project variables with functions by default.) If it can't finish, the Admin sees a warning.
+
+**Check old links are revoked (once, on production).** The Firebase emulator can't show this (it keeps old tokens), so check it on the real project:
+1. As a test member, open one of the family's files and copy its address from the browser's address bar.
+2. As the Admin, remove that test member.
+3. Paste the copied address into a private window. ✅ It now shows an error instead of the file.
+4. As the Admin, open the same file in the app. ✅ It still opens.
+
 ## Install on your phone (PWA)
 
 FamilyVault is an installable web app. It needs to be served over HTTPS (any Vercel deployment is).

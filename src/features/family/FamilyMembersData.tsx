@@ -50,8 +50,12 @@ function RemoveMemberButton({ member }: { member: UserProfile }) {
   const handleRemove = async () => {
     setRemoving(true);
     try {
-      const { emailed } = await removeMember(member.uid);
+      const { emailed, linksRevoked } = await removeMember(member.uid);
       toast.success(`${name} was removed from the family.${emailed ? " We've emailed them." : ""}`);
+      if (!linksRevoked)
+        toast.warning(`Some old file links couldn't be switched off, so ${name} may still open files they had links to. Try again later or check the server logs.`, {
+          duration: 15_000,
+        });
       // The row disappears with the next family snapshot.
     } catch (error) {
       console.error("Error removing member:", error);

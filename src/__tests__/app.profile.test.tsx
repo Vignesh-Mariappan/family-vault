@@ -189,6 +189,16 @@ describe("Removing a member", () => {
     expect(screen.queryByRole("button", { name: /^remove /i })).not.toBeInTheDocument();
   });
 
+  it("warns the Admin when old file links couldn't all be switched off", async () => {
+    seedFamily();
+    removeMemberApi.linksRevoked = false;
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Remove Bob Member" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText(/some old file links couldn't be switched off/i)).toBeInTheDocument();
+  });
+
   it("shows the server's refusal and keeps the member", async () => {
     seedFamily();
     removeMemberApi.status = 500;

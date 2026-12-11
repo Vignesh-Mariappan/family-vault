@@ -12,6 +12,13 @@
  *  - the target is a member of that same family, is not the caller and is
  *    not an Admin.
  *
+ * Then every file of everyone who was in the family gets a new download
+ * token, and the saved links are rewritten (revokeFileLinks). Download URLs
+ * carry their token and bypass security rules, so without this the removed
+ * member could keep opening any file whose link they had seen, and the
+ * family could keep opening theirs. The removed member can no longer read
+ * the family's records, so they never learn the new links.
+ *
  * Firestore security rules forbid every client from changing `members`,
  * `role` or `familyId`, so this runs with the Admin SDK
  * (FIREBASE_SERVICE_ACCOUNT, the service-account key JSON).
@@ -25,6 +32,8 @@ declare const process: { env: RemoveEnv };
 export interface RemoveEnv {
   FIREBASE_SERVICE_ACCOUNT?: string;
   VITE_FIREBASE_PROJECT_ID?: string;
+  /** Needed to revoke old file links; without it the removal still happens. */
+  VITE_FIREBASE_STORAGE_BUCKET?: string;
   /** Optional: without them the member is removed but not emailed. */
   GMAIL_USER?: string;
   GMAIL_APP_PASSWORD?: string;
@@ -53,6 +62,9 @@ export interface RemoveDeps {
   transaction: <T>(env: RemoveEnv, work: (tx: Tx) => Promise<T>) => Promise<T>;
   newFamilyId: () => string;
   sendMail: (message: MailMessage, env: RemoveEnv) => Promise<void>;
+  /** Replaces a Storage object's download token(s) with `token`. Resolves false if the object no longer exists. */
+  setDownloadToken: (path: string, token: string, env: RemoveEnv) => Promise<boolean>;
+  newToken: () => string;
 }
 
 const json = (status: number, body: Data) =>
@@ -66,7 +78,14 @@ const str = (data: Data | null, key: string) => (typeof data?.[key] === "string"
 // ------------------------------------------------------------- the rules ---
 
 export type Removal =
-  | { ok: true; removed: { uid: string; email: string; name: string }; by: { name: string }; newFamilyId: string | null }
+  | {
+      ok: true;
+      removed: { uid: string; email: string; name: string };
+      by: { name: string };
+      newFamilyId: string | null;
+      /** Everyone who was in the family, the removed member included: their file links get revoked. */
+      formerMembers: string[];
+    }
   | { ok: false; status: number; error: string };
 
 /**
@@ -102,8 +121,97 @@ export async function planRemoval(tx: Tx, callerUid: string, targetUid: string, 
     ok: true,
     removed: { uid: targetUid, email: str(target, "email"), name: str(target, "nickName") || str(target, "displayName") },
     by: { name: str(caller, "displayName") || str(caller, "email") },
+    formerMembers: members,
     newFamilyId: hasRecord ? newFamilyId : null,
   };
+}
+
+// -------------------------------------------------------- file links ---
+
+const STORAGE_HOST = "firebasestorage.googleapis.com";
+
+/** "documents/uid/..." from a Firebase download URL of `bucket`, or null for anything else. */
+export function storagePathFromUrl(url: string, bucket: string): string | null {
+  try {
+    const u = new URL(url);
+    const match = /^\/v0\/b\/([^/]+)\/o\/([^/]+)$/.exec(u.pathname);
+    if (u.hostname !== STORAGE_HOST || !match || decodeURIComponent(match[1]) !== bucket) return null;
+    return decodeURIComponent(match[2]);
+  } catch {
+    return null;
+  }
+}
+
+export const downloadUrl = (bucket: string, path: string, token: string) =>
+  `https://${STORAGE_HOST}/v0/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+
+type StoredFile = { url?: unknown } & Data;
+type StoredDocument = { files?: StoredFile[] } & Data;
+type Documents = Record<string, StoredDocument[] | undefined>;
+
+/** Every file URL in a user's documents. */
+export const fileUrls = (documents: unknown): string[] =>
+  Object.values((documents ?? {}) as Documents).flatMap((docs) =>
+    (Array.isArray(docs) ? docs : []).flatMap((d) => (Array.isArray(d?.files) ? d.files : []).map((f) => f?.url).filter((u): u is string => typeof u === "string"))
+  );
+
+/** The same documents with replaced URLs (others untouched); null when nothing changed. */
+export function rewriteUrls(documents: unknown, replacements: Map<string, string>): Documents | null {
+  let changed = false;
+  const out: Documents = {};
+  for (const [key, docs] of Object.entries((documents ?? {}) as Documents)) {
+    out[key] = !Array.isArray(docs)
+      ? docs
+      : docs.map((d) =>
+          !Array.isArray(d?.files)
+            ? d
+            : {
+                ...d,
+                files: d.files.map((f) => {
+                  const next = typeof f?.url === "string" ? replacements.get(f.url) : undefined;
+                  if (!next) return f;
+                  changed = true;
+                  return { ...f, url: next };
+                }),
+              }
+        );
+  }
+  return changed ? out : null;
+}
+
+/**
+ * New download tokens for every file of these users, then their saved URLs
+ * rewritten (one transaction per user, so a concurrent edit isn't lost). Only
+ * files under documents/{uid}/ in the configured bucket are touched. Returns
+ * whether every link was revoked.
+ */
+export async function revokeFileLinks(uids: string[], env: RemoveEnv, deps: RemoveDeps): Promise<boolean> {
+  const bucket = env.VITE_FIREBASE_STORAGE_BUCKET?.trim();
+  if (!bucket) return false;
+  let complete = true;
+
+  for (const uid of uids) {
+    try {
+      const replacements = new Map<string, string>();
+      const urls = await deps.transaction(env, async (tx) => fileUrls((await tx.get(`users/${uid}`))?.documents));
+      for (const url of new Set(urls)) {
+        const path = storagePathFromUrl(url, bucket);
+        if (!path || !path.startsWith(`documents/${uid}/`)) continue;
+        const token = deps.newToken();
+        if (await deps.setDownloadToken(path, token, env)) replacements.set(url, downloadUrl(bucket, path, token));
+      }
+      if (!replacements.size) continue;
+      await deps.transaction(env, async (tx) => {
+        const user = await tx.get(`users/${uid}`);
+        const documents = user && rewriteUrls(user.documents, replacements);
+        if (documents) tx.update(`users/${uid}`, { documents });
+      });
+    } catch (error) {
+      complete = false;
+      console.error(`remove-member: revoking file links of ${uid} failed`, error);
+    }
+  }
+  return complete;
 }
 
 // ------------------------------------------------------------- the email ---
@@ -204,7 +312,9 @@ export async function handleRemoveMember(request: Request, env: RemoveEnv, deps:
   }
   if (!result.ok) return json(result.status, { error: result.error });
 
-  // The removal stands even if the email fails.
+  // The removal stands even if revoking links or the email fails.
+  const linksRevoked = await revokeFileLinks(result.formerMembers, env, deps);
+
   let emailed = false;
   const link = appUrl(env);
   if (result.removed.email && link && env.GMAIL_USER && env.GMAIL_APP_PASSWORD) {
@@ -215,10 +325,31 @@ export async function handleRemoveMember(request: Request, env: RemoveEnv, deps:
       console.error("remove-member: email failed", error);
     }
   }
-  return json(200, { removed: true, emailed });
+  return json(200, { removed: true, emailed, linksRevoked });
 }
 
 // ------------------------------------------------- real implementations ---
+
+/**
+ * Replaces every download token of a Storage object with `token`: URLs with
+ * the old token(s) stop working. False if the object is gone. (Exported for the
+ * emulator test in rules-tests/.)
+ */
+export async function replaceDownloadToken(
+  file: { setMetadata(metadata: { metadata: Record<string, string | null> }): Promise<unknown> },
+  token: string
+): Promise<boolean> {
+  try {
+    // Clear first, then set: setting the key alone can add to the token list
+    // instead of replacing it (the Storage emulator does), leaving old links alive.
+    await file.setMetadata({ metadata: { firebaseStorageDownloadTokens: null } });
+    await file.setMetadata({ metadata: { firebaseStorageDownloadTokens: token } });
+    return true;
+  } catch (error) {
+    if ((error as { code?: number }).code === 404) return false;
+    throw error;
+  }
+}
 
 let adminApp: import("firebase-admin/app").App | undefined;
 const getAdminApp = async (env: RemoveEnv) => {
@@ -251,6 +382,12 @@ const defaultDeps: RemoveDeps = {
   },
 
   newFamilyId: () => crypto.randomUUID(),
+  newToken: () => crypto.randomUUID(),
+
+  async setDownloadToken(path, token, env) {
+    const { getStorage } = await import("firebase-admin/storage");
+    return replaceDownloadToken(getStorage(await getAdminApp(env)).bucket(env.VITE_FIREBASE_STORAGE_BUCKET).file(path), token);
+  },
 
   async sendMail(message, env) {
     const { createTransport } = await import("nodemailer");
