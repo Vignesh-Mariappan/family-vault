@@ -27,7 +27,8 @@ interface PasswordDetailsProps {
   password: PasswordType;
   /** Compact layout inside the phone dialog. */
   compact: boolean;
-  onDelete: (password: PasswordType) => void;
+  /** Omitted when the viewer can't change this vault: no Delete button. */
+  onDelete?: (password: PasswordType) => void;
 }
 
 /**
@@ -51,15 +52,17 @@ function PasswordDetails({ password, compact, onDelete }: PasswordDetailsProps) 
           <p className="kicker">Login</p>
           <h3 className="truncate font-display text-xl font-semibold tracking-tight">{password.website}</h3>
         </div>
-        <Button
-          variant="destructive"
-          size="icon"
-          aria-label="Delete password"
-          className={cn("cursor-pointer", compact && "mr-8")}
-          onClick={() => onDelete(password)}
-        >
-          <Trash2 className="h-4 w-4" />
-        </Button>
+        {onDelete && (
+          <Button
+            variant="destructive"
+            size="icon"
+            aria-label="Delete password"
+            className={cn("cursor-pointer", compact && "mr-8")}
+            onClick={() => onDelete(password)}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        )}
       </div>
 
       <div className="flex flex-col gap-5 px-5 py-5 sm:px-6">

@@ -71,7 +71,7 @@ function RemoveMemberButton({ member }: { member: UserProfile }) {
       <PopoverContent className="w-72" role="alertdialog" aria-label={`Remove ${name}`}>
         <p className="mb-1 font-display text-base font-semibold">Remove {name} from the family?</p>
         <p className="mb-1 text-sm">They'll be moved to their own vault and keep everything they stored. {goesWith}</p>
-        <p className="mb-3 text-xs text-muted-foreground">They'll need a new invitation to come back.</p>
+        <p className="mb-3 text-xs text-muted-foreground">They'll lose the Household, which stays with the family, and need a new invitation to come back.</p>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" size="sm" className="cursor-pointer" onClick={() => setOpen(false)} disabled={removing}>
             Cancel

@@ -262,3 +262,88 @@ describe("Storage documents/{owner}/...", () => {
     await assertFails(uploadBytes(ref(as("arjun").storage, "public/x.txt"), new Uint8Array([1])));
   });
 });
+
+describe("households/{familyId}: the family's shared vault", () => {
+  const seedHousehold = () =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, "households/raman"), { documents: { HOME: [] }, passwords: [] });
+      await uploadBytes(ref(ctx.storage() as unknown as FirebaseStorage, "household/raman/HOME/h1/deed.pdf"), new Uint8Array([1]));
+    });
+
+  it("any member creates it with content only, and any member reads and edits it", async () => {
+    const arjun = as("arjun").db;
+    await assertSucceeds(setDoc(doc(arjun, "households/raman"), {}));
+    await assertSucceeds(updateDoc(doc(arjun, "households/raman"), { "documents.HOME": [], customCategories: [] }));
+    const maya = as("maya").db;
+    await assertSucceeds(getDoc(doc(maya, "households/raman")));
+    await assertSucceeds(updateDoc(doc(maya, "households/raman"), { passwords: arrayUnion({ id: "p1" }) }));
+  });
+
+  it("a member can read it before it exists (Home listens to it from the start)", async () => {
+    await assertSucceeds(getDoc(doc(as("arjun").db, "households/raman")));
+    await assertFails(getDoc(doc(as("zed").db, "households/raman")));
+  });
+
+  it("only content fields: nothing that looks like membership", async () => {
+    await seedHousehold();
+    const db = as("arjun").db;
+    await assertFails(updateDoc(doc(db, "households/raman"), { members: ["arjun"] }));
+    await assertFails(setDoc(doc(db, "households/other_fam"), { role: "Admin" }));
+  });
+
+  it("nobody deletes it, or lists households", async () => {
+    await seedHousehold();
+    await assertFails(deleteDoc(doc(as("maya").db, "households/raman")));
+    await assertFails(getDocs(collection(as("maya").db, "households")));
+  });
+
+  it("other families, strangers and anonymous visitors get nothing", async () => {
+    await seedHousehold();
+    await assertFails(getDoc(doc(as("zed").db, "households/raman")));
+    await assertFails(setDoc(doc(as("zed").db, "households/raman"), {}));
+    await assertFails(getDoc(doc(as("stranger").db, "households/raman")));
+    await assertFails(getDoc(doc(anon().db, "households/raman")));
+  });
+
+  it("a member's own household id can't be borrowed for another family", async () => {
+    // zed is in 'other'; he can't create a Household for raman, nor for a family that doesn't exist.
+    await assertFails(setDoc(doc(as("zed").db, "households/nope"), {}));
+  });
+
+  it("Storage: members read, upload and delete; others get nothing", async () => {
+    await seedHousehold();
+    const FILE = "household/raman/HOME/h1/deed.pdf";
+    const arjun = as("arjun").storage;
+    await assertSucceeds(getBytes(ref(arjun, FILE)));
+    await assertSucceeds(uploadBytes(ref(arjun, "household/raman/HOME/h2/a.pdf"), new Uint8Array([1])));
+    await assertSucceeds(deleteObject(ref(as("maya").storage, "household/raman/HOME/h2/a.pdf")));
+    await assertFails(getBytes(ref(as("zed").storage, FILE)));
+    await assertFails(uploadBytes(ref(as("zed").storage, "household/raman/x.pdf"), new Uint8Array([1])));
+    await assertFails(deleteObject(ref(as("zed").storage, FILE)));
+    await assertFails(getBytes(ref(anon().storage, FILE)));
+  });
+
+  it("someone removed from the family loses the Household at once", async () => {
+    await seedHousehold();
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore() as unknown as Firestore;
+      await updateDoc(doc(db, "families/raman"), { members: ["maya"] });
+      await setDoc(doc(db, "families/arjun_solo"), { createdBy: "arjun", members: ["arjun"], invites: [] });
+      await updateDoc(doc(db, "users/arjun"), { familyId: "arjun_solo", role: "Admin" });
+    });
+    const { db, storage } = as("arjun");
+    await assertFails(getDoc(doc(db, "households/raman")));
+    await assertFails(updateDoc(doc(db, "households/raman"), { passwords: [] }));
+    await assertFails(getBytes(ref(storage, "household/raman/HOME/h1/deed.pdf")));
+    await assertFails(uploadBytes(ref(storage, "household/raman/x.pdf"), new Uint8Array([1])));
+  });
+
+  it("a uid still listed in members but whose record moved on gets nothing", async () => {
+    await seedHousehold();
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, "users/arjun"), { familyId: "elsewhere" });
+    });
+    await assertFails(getDoc(doc(as("arjun").db, "households/raman")));
+    await assertFails(getBytes(ref(as("arjun").storage, "household/raman/HOME/h1/deed.pdf")));
+  });
+});

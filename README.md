@@ -52,6 +52,12 @@ The function only sends when the request carries a valid Firebase ID token of an
 
 `npm run dev` has no `/api`, so inviting there saves the invite and shows the "email couldn't be sent" warning; `npm run demo` pretends the email was sent. Use `vercel dev` to run the function locally.
 
+## Household
+
+Besides each member's own vault, every family has a **Household**: documents, categories and passwords that belong to the family rather than to one person (the house deed, utility bills, the Wi-Fi password). It's the first card under *Your family* on Home. **Anyone in the family can add, change and delete** anything in it. A member's own vault stays theirs: the rest of the family can see it, but not change it.
+
+It lives at `households/{familyId}` in Firestore and `household/{familyId}/` in Storage, and is created by the first thing added to it. It stays with the family: someone who is removed or leaves loses it (and its old file links stop working), and it's deleted with the vault when the last person deletes it.
+
 ## Members: remove, make Admin, leave, delete a vault
 
 All in Profile:
@@ -59,7 +65,7 @@ All in Profile:
 * **Remove** (Admin, *Vault Members*): the Member moves to a vault of their own (they become its Admin) and **keeps everything they stored**. The family can no longer see it, and they can no longer see the family. They're emailed (if invitation emails are set up). To come back they need a new invitation. Admins can't be removed, and can't remove themselves.
 * **Make Admin** (Admin, *Vault Members*): the Member becomes an Admin. Admins can't remove each other, so only they can undo it, by leaving.
 * **Leave family** (anyone): the same move to a vault of your own, keeping what you stored. The only Admin must make someone else an Admin first, so a family always has one.
-* **Delete vault** (only when you're alone in it): deletes every file, document and password, the family and your sign-in account, after you type `DELETE`. Pending invitations are cancelled first. Signing in again with Google starts a new, empty vault. There is no undo and no export yet, so download what you want to keep first.
+* **Delete vault** (only when you're alone in it): deletes every file, document and password, the Household, the family and your sign-in account, after you type `DELETE`. Pending invitations are cancelled first. Signing in again with Google starts a new, empty vault. There is no undo and no export yet, so download what you want to keep first.
 
 These run in the Vercel Function `api/membership.ts` with the Firebase Admin SDK, because the security rules don't let any browser change family membership. One-time setup:
 

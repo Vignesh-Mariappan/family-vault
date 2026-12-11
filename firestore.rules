@@ -7,6 +7,8 @@ rules_version = '2';
 // Model (docs/firestore-data-model.txt):
 //   users/{uid}        one person: role, familyId, documents, passwords, custom categories
 //   families/{id}      createdBy, members (uids), invites (lower-cased emails)
+//   households/{id}    the family's shared vault (same id as the family):
+//                      documents, passwords, custom categories, edited by any member
 // Membership (members, role, familyId) is never changed by an ordinary
 // client write, except the two first-sign-in cases below. Everything else
 // will go through the server (Admin SDK bypasses these rules).
@@ -86,6 +88,24 @@ service cloud.firestore {
         || isJoining();
 
       allow delete: if false;
+    }
+
+    match /households/{familyId} {
+      // In the family by both records: listed in its members, and your own
+      // record points at it (the server changes the two together).
+      function inFamily() {
+        return signedIn() && hasProfile() && myProfile().familyId == familyId
+          && me() in get(familyPath(familyId)).data.members;
+      }
+      function contentOnly() {
+        return request.resource.data.keys().hasOnly(['documents', 'passwords', 'customCategories']);
+      }
+
+      allow get: if inFamily();
+      // Created by the first write to it (services/vault.ts ensureVault).
+      allow create, update: if inFamily() && contentOnly();
+      // Deleted only with the family, by the server.
+      allow list, delete: if false;
     }
 
     // Anything else (including the old families/{id}/documents subcollection): no access.
