@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from "@/lib/localStore";
 /**
  * Demo data: a fictional family, so the whole UI can be explored (and
  * screenshotted) without a Firebase project. Everything lives in memory and
@@ -137,7 +138,11 @@ export function seedDemo() {
     ],
   });
 
-  authState.popupUser = users[0];
+  const params = new URLSearchParams(location.search);
+  // ?welcome: Kabir has just joined by invitation, to replay the welcome celebration.
+  const who = params.has("welcome") ? users[3] : users[0];
+  if (params.has("welcome")) localStorage.setItem(STORAGE_KEYS.welcomePending, who.uid);
+  authState.popupUser = who;
   // ?login starts signed out, to see the sign-in screen.
-  if (!new URLSearchParams(location.search).has("login")) authControl.setUser(users[0]);
+  if (!params.has("login")) authControl.setUser(who);
 }

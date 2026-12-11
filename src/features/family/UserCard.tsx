@@ -6,6 +6,7 @@ import { memberName } from "@/hooks/useFamily";
 import { useVaultStats } from "@/hooks/useVaultStats";
 import { pluralize } from "@/lib/format";
 import type { UserProfile } from "@/types";
+import { initials, MEMBER_HUES } from "./memberHues";
 
 interface UserCardProps {
   member: UserProfile;
@@ -13,17 +14,6 @@ interface UserCardProps {
   index: number;
   isCurrentUser: boolean;
 }
-
-/** One hue per member, in family order, so neighbours never share a colour. */
-const MEMBER_HUES = [124, 255, 30, 330, 190, 80];
-
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase())
-    .join("");
 
 function UserCard({ member, index, isCurrentUser }: UserCardProps) {
   const name = memberName(member);

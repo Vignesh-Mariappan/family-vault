@@ -54,6 +54,13 @@
   --animate-spin-slower: spin 90s linear infinite reverse;
   --animate-sheen: sheen 2.8s ease-in-out infinite;
   --animate-pulse-ring: pulse-ring 2.4s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+  --animate-aurora: aurora 18s ease-in-out infinite alternate;
+  --animate-twinkle: twinkle 3.2s ease-in-out infinite;
+  --animate-gradient-pan: gradient-pan 6s linear infinite;
+  --animate-orbit: spin 70s linear infinite;
+  --animate-orbit-reverse: spin 70s linear infinite reverse;
+  --animate-orbit-fast: spin 46s linear infinite reverse;
+  --animate-orbit-fast-reverse: spin 46s linear infinite;
 }
 
 /* Light: warm paper, ink type, lime fills with ink text. */
@@ -317,6 +324,37 @@
   100% {
     transform: scale(1.6);
     opacity: 0;
+  }
+}
+
+/* Welcome celebration (features/family/WelcomeCelebration). */
+@keyframes aurora {
+  0% {
+    transform: translate3d(-6%, -4%, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(5%, 3%, 0) rotate(160deg) scale(1.18);
+  }
+  100% {
+    transform: translate3d(-2%, 6%, 0) rotate(320deg) scale(1.05);
+  }
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: scale(0.7);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes gradient-pan {
+  to {
+    background-position: 200% 50%;
   }
 }
 

@@ -1,9 +1,24 @@
-import { Suspense, useLayoutEffect } from "react";
+import { lazy, Suspense, useLayoutEffect } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import Dock from "@/components/layout/Dock";
 import Footer from "@/components/layout/Footer";
 import Header from "@/components/layout/Header";
 import FamilyChangeNotice from "@/features/family/FamilyChangeNotice";
+import { useAuthUser } from "@/hooks/useAuth";
+import { clearWelcome, useWelcomePending } from "@/lib/welcome";
+
+// Seen once per invited member: loaded only then.
+const WelcomeCelebration = lazy(() => import("@/features/family/WelcomeCelebration"));
+
+function Welcome() {
+  const pending = useWelcomePending(useAuthUser()?.uid);
+  if (!pending) return null;
+  return (
+    <Suspense fallback={null}>
+      <WelcomeCelebration onDone={clearWelcome} />
+    </Suspense>
+  );
+}
 
 /**
  * Signed-in shell: canvas, sticky header, the page, and the floating dock.
@@ -33,6 +48,7 @@ export default function Layout() {
         {isProfile && <Footer />}
       </main>
       <Dock />
+      <Welcome />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { arrayRemove, arrayUnion, collection, doc, getDoc, getDocs, query, setDo
 import { v4 as uuidv4 } from "uuid";
 import { auth, db, googleProvider } from "@/lib/firebase";
 import { readInvitedEmail } from "@/lib/invite";
+import { markWelcome } from "@/lib/welcome";
 import { isStandalone } from "@/lib/standalone";
 import { UserRole, type FamilyDoc, type UserDoc } from "@/types";
 
@@ -155,6 +156,7 @@ const completeSignIn = async (user: User, invitedEmail: string | null = null): P
       invites: arrayRemove(email),
     });
     await setDoc(userRef, newUserRecord(user, email, UserRole.Member, familySnap.id));
+    markWelcome(user.uid); // the one-time celebration (Layout)
     return;
   }
   // They came to join a family: creating a new one instead is never right.
