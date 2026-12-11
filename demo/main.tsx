@@ -16,7 +16,7 @@ window.fetch = (input, init) => {
     db.update(`families/${familyId}`, { members: (family.members as string[]).filter((m) => m !== uid) });
     db.set(`families/${uid}_solo`, { createdBy: uid, members: [uid], invites: [] });
     db.update(`users/${uid}`, { familyId: `${uid}_solo`, role: "Admin" });
-    return ok({ removed: true, emailed: true });
+    return ok({ removed: true, emailed: true, linksRevoked: true });
   }
   return realFetch(input, init);
 };

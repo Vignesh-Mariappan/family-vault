@@ -61,7 +61,7 @@ document.head.appendChild(noAnimations);
 export const inviteEmailApi = { requests: [] as { email: string; authorization: string | null }[], status: 200 };
 
 /** Requests to /api/remove-member. 200 runs the real server rules (planRemoval) on the fake Firestore. */
-export const removeMemberApi = { requests: [] as { uid: string; caller: string }[], status: 200 };
+export const removeMemberApi = { requests: [] as { uid: string; caller: string }[], status: 200, linksRevoked: true };
 
 const fakeRemoveMember = async (init?: RequestInit) => {
   const caller = (new Headers(init?.headers).get("authorization") ?? "").replace("Bearer fake-id-token:", "");
@@ -70,7 +70,7 @@ const fakeRemoveMember = async (init?: RequestInit) => {
   if (removeMemberApi.status !== 200) return new Response(JSON.stringify({ error: "failed" }), { status: removeMemberApi.status });
   const result = await runFakeTransaction((tx) => planRemoval(tx, caller, uid, `fam_${uid}_solo`));
   return result.ok
-    ? new Response(JSON.stringify({ removed: true, emailed: true }), { status: 200 })
+    ? new Response(JSON.stringify({ removed: true, emailed: true, linksRevoked: removeMemberApi.linksRevoked }), { status: 200 })
     : new Response(JSON.stringify({ error: result.error }), { status: result.status });
 };
 
@@ -88,6 +88,7 @@ beforeEach(() => {
   inviteEmailApi.requests = [];
   removeMemberApi.requests = [];
   removeMemberApi.status = 200;
+  removeMemberApi.linksRevoked = true;
   inviteEmailApi.status = 200;
   globalThis.fetch = fakeFetch as typeof fetch;
   // App-wide stores outlive a test's render: start every test from a fresh page load.

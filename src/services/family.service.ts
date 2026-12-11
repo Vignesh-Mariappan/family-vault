@@ -56,7 +56,7 @@ const REMOVE_ERRORS: Record<string, string> = {
  * rules allow no client to change membership, so the server does it.
  * Throws an Error with a message for the Admin when it was refused.
  */
-export const removeMember = async (uid: string): Promise<{ emailed: boolean }> => {
+export const removeMember = async (uid: string): Promise<{ emailed: boolean; linksRevoked: boolean }> => {
   const user = auth.currentUser;
   if (!user) throw new Error("User not authenticated");
   const res = await fetch("/api/remove-member", {
@@ -64,9 +64,9 @@ export const removeMember = async (uid: string): Promise<{ emailed: boolean }> =
     headers: { "content-type": "application/json", authorization: `Bearer ${await getIdToken(user)}` },
     body: JSON.stringify({ uid }),
   });
-  const body = (await res.json().catch(() => ({}))) as { error?: string; emailed?: boolean };
+  const body = (await res.json().catch(() => ({}))) as { error?: string; emailed?: boolean; linksRevoked?: boolean };
   if (!res.ok) throw new Error(REMOVE_ERRORS[body.error ?? ""] ?? "Couldn't remove the member. Please try again.");
-  return { emailed: body.emailed === true };
+  return { emailed: body.emailed === true, linksRevoked: body.linksRevoked === true };
 };
 
 export const removeInvite = (familyId: string, email: string) =>

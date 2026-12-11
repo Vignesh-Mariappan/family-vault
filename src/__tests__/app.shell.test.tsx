@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { toast } from "sonner";
 import { renderApp } from "@/test/renderApp";
 import { seedFamily } from "@/test/fixtures";
 import { readLocal, STORAGE_KEYS } from "@/lib/localStore";
+import { setMobileDevice } from "@/test/setup";
 
 describe("App shell (redesign)", () => {
   it("the dock links to family, the member's own documents and passwords, and profile", async () => {
@@ -49,5 +51,28 @@ describe("App shell (redesign)", () => {
     seedFamily();
     renderApp("/profile");
     expect(await screen.findByRole("heading", { name: "Get the app" })).toBeInTheDocument();
+  });
+});
+
+describe("Toasts on phones (installed iOS app)", () => {
+  it("sit below the status bar / Dynamic Island, not 16px from the top", async () => {
+    // An iPhone: touch only, 390×844 screen.
+    setMobileDevice(true);
+    vi.spyOn(window.screen, "width", "get").mockReturnValue(390);
+    vi.spyOn(window.screen, "height", "get").mockReturnValue(844);
+    window.innerWidth = 390;
+    seedFamily();
+    renderApp("/");
+    await screen.findByText("Ally");
+    act(() => void toast("Saved"));
+    const toaster = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-sonner-toaster]");
+      if (!el) throw new Error("no toaster yet");
+      return el;
+    });
+    // Sonner positions phones (≤600px wide) with --mobile-offset-*, not --offset-*.
+    expect(toaster.style.getPropertyValue("--mobile-offset-top")).toBe("calc(env(safe-area-inset-top) + 12px)");
+    expect(toaster.style.getPropertyValue("--offset-top")).toBe("calc(env(safe-area-inset-top) + 12px)");
+    expect(toaster.dataset.yPosition).toBe("top");
   });
 });
