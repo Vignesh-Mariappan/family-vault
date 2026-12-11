@@ -1,5 +1,5 @@
 import { useMemo, type CSSProperties } from "react";
-import { FileStack, Files, HardDrive, KeyRound } from "lucide-react";
+import { FileStack, Files, HardDrive, UsersRound } from "lucide-react";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { memberName, useFamilyId } from "@/hooks/useFamily";
 import { useFamilyStats } from "@/hooks/useVaultStats";
@@ -49,7 +49,8 @@ export default function FamilyStorage({ members }: { members: readonly UserProfi
           {[
             { Icon: FileStack, label: "Documents", value: total.documents },
             { Icon: Files, label: "Files", value: total.files },
-            { Icon: KeyRound, label: "Passwords", value: total.passwords },
+            // Each member's passwords are private (vaults/{uid}): not counted here.
+            { Icon: UsersRound, label: "Members", value: members.length },
           ].map(({ Icon, label, value }) => (
             <div key={label} className="flex min-w-0 flex-col rounded-2xl bg-secondary/60 px-3 py-2.5 sm:bg-transparent sm:p-0">
               <dt className="kicker flex items-center gap-1 !text-[0.625rem] !tracking-[0.1em]">

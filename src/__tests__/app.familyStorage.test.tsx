@@ -25,7 +25,7 @@ describe("Family storage on Profile", () => {
     expect(row(list, "Household")).toHaveTextContent(/1 document.*2 KB.*40%/);
   });
 
-  it("updates live when anyone adds a document, and counts passwords too", async () => {
+  it("updates live when anyone adds a document; members' passwords stay private", async () => {
     seedFamily({ signIn: false });
     authControl.setUser(BOB); // a Member sees the same totals
     renderApp("/profile");
@@ -39,7 +39,9 @@ describe("Family storage on Profile", () => {
       passwords: [{ id: "p1", site: "wifi", username: "u", password: "x" }],
     });
     await waitFor(() => expect(row(list, "Household")).toHaveTextContent(/1 document.*1000 B/));
-    expect(within(section).getByText("Passwords").closest("div")).toHaveTextContent("1");
+    // Passwords are in each member's own vault: the family total doesn't count them.
+    expect(within(section).queryByText("Passwords")).not.toBeInTheDocument();
+    expect(within(section).getByText("Members").closest("div")).toHaveTextContent("3");
     expect(within(section).getByText("4 KB", { selector: ".sr-only" })).toBeInTheDocument();
   });
 });

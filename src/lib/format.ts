@@ -21,11 +21,11 @@ export const formatDocumentDate = (iso: string | undefined) => {
     : date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 };
 
-const toDate = (value: TimestampLike): Date =>
-  value instanceof Date ? value : new Date(value.seconds * 1000 + value.nanoseconds / 1_000_000);
+export const toDate = (value: TimestampLike | string): Date =>
+  value instanceof Date ? value : typeof value === "string" ? new Date(value) : new Date(value.seconds * 1000 + value.nanoseconds / 1_000_000);
 
-/** "dd-mm-yyyy" for a Firestore timestamp (or Date). */
-export const formatTimestamp = (value: TimestampLike | undefined | null): string => {
+/** "dd-mm-yyyy" for a Firestore timestamp, a Date or an ISO string. */
+export const formatTimestamp = (value: TimestampLike | string | undefined | null): string => {
   if (!value) return "";
   const date = toDate(value);
   if (Number.isNaN(date.getTime())) return "";

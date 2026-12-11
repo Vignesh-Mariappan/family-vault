@@ -14,7 +14,7 @@ npm run dev
 
 Required variables: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_ENCRYPTION_KEY`.
 
-> **Security:** `VITE_ENCRYPTION_KEY` ends up in the public bundle, so the password vault is not truly encrypted yet. See [PLAN.md](./PLAN.md#2-security-fix-before-trusting-this-with-real-data).
+> **Security:** each member's passwords are encrypted in the browser with a key only their vault passphrase (or recovery key) opens; see *Password vault* below. `VITE_ENCRYPTION_KEY` is now only used to read old passwords once, while moving them into vaults; it ends up in the public bundle, so nothing new is encrypted with it. See [PLAN.md](./PLAN.md#2-security-fix-before-trusting-this-with-real-data).
 
 ### Try it without Firebase
 
@@ -52,9 +52,21 @@ The function only sends when the request carries a valid Firebase ID token of an
 
 `npm run dev` has no `/api`, so inviting there saves the invite and shows the "email couldn't be sent" warning; `npm run demo` pretends the email was sent. Use `vercel dev` to run the function locally.
 
+## Password vault
+
+Each member's passwords live in `vaults/{uid}`, which only they can read (`firestore.rules`). Everything in an entry (site, username, password, notes) is encrypted in the browser with WebCrypto before it's saved:
+
+* **Set up:** choose a vault passphrase (separate from Google sign-in, at least 12 characters), then save the **recovery key** shown once (copy or print it) and tick *I have saved this*. Nothing is stored until then.
+* **Unlock** with the passphrase. Forgot it? *Use your recovery key*, then choose a new passphrase. **If you forget the passphrase and lose the recovery key, the passwords can't be recovered**, by anyone: the only way on is *Lost both? → Erase vault*.
+* **Change passphrase** (needs the current one) re-wraps the key; the passwords themselves don't change, and the recovery key keeps working.
+* It **locks** on *Lock now*, after 15 minutes without input, after 5 minutes in the background, on sign-out, and on reload (the key is only ever in memory).
+* **Upgrading:** passwords saved by older versions (in `users/{uid}`, under the old public key) move into the vault the first time you unlock it, and are deleted from the old place in the same step. You then see a one-time notice: the old key was public, so change the passwords that matter.
+
+**The Household no longer keeps passwords.** Its old shared list was on the public key, and a shared list would need a key the whole family shares, which a personal passphrase can't give. While the old list exists, your unlocked vault shows it: **Copy** the logins you use (or *Copy all*). An Admin then chooses **Remove from Household**: whatever isn't in their vault yet moves in, and the list is deleted for everyone. Nobody can add to it any more.
+
 ## Household
 
-Besides each member's own vault, every family has a **Household**: documents, categories and passwords that belong to the family rather than to one person (the house deed, utility bills, the Wi-Fi password). It's the first card under *Your family* on Home. **Anyone in the family can add, change and delete** anything in it. A member's own vault stays theirs: the rest of the family can see it, but not change it.
+Besides each member's own vault, every family has a **Household**: documents and categories that belong to the family rather than to one person (the house deed, utility bills). It's the first card under *Your family* on Home. **Anyone in the family can add, change and delete** anything in it. A member's own vault stays theirs: the rest of the family can see their documents, but not change them, and can't see their passwords at all.
 
 You can add to it from the Household page, or straight from the scanner (**Save to: Household**). A document already in your own vault can be **moved** there: open it and choose *Move to Household*, then pick the Household category. Its files are copied inside Cloud Storage by `api/household.ts` (Admin SDK, the same `FIREBASE_SERVICE_ACCOUNT` as membership changes) and removed from your vault once the copy is saved; if anything fails, nothing changes. Moving is one-way: there is no "move back" yet.
 
@@ -64,7 +76,7 @@ It lives at `households/{familyId}` in Firestore and `household/{familyId}/` in 
 
 * **Family name.** Shown on Home and Profile. By default it's "<Admin>'s Family", using the founding Admin's nickname, else their Google name (another Admin's if the founder has gone). An Admin can rename it on Profile; saving it empty goes back to the default. Members see it but can't change it (`firestore.rules`).
 * **Welcome.** Someone who joins by invitation sees a one-time, full-screen welcome into the family's vault the first time the app opens after they join (on the device they joined from). Reduced motion shows the final frame without the animation.
-* **Family storage** on Profile adds up every member's vault and the Household: bytes, documents, files, passwords, and each vault's share. Firebase has no per-folder usage API for apps (Cloud Monitoring only reports the whole bucket, about a day late), so the totals come from the file sizes saved in the vault records, which the app already has live: no extra reads, no Storage listing. Files left over by a failed delete aren't counted.
+* **Family storage** on Profile adds up every member's vault and the Household: bytes, documents, files, and each vault's share (members' passwords are private, so they're not counted). Firebase has no per-folder usage API for apps (Cloud Monitoring only reports the whole bucket, about a day late), so the totals come from the file sizes saved in the vault records, which the app already has live: no extra reads, no Storage listing. Files left over by a failed delete aren't counted.
 
 ## Members: remove, make Admin, leave, delete a vault
 

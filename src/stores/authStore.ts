@@ -2,12 +2,14 @@
  * The signed-in Firebase user, shared by the whole app through one
  * onAuthStateChanged listener (read with hooks/useAuth.ts).
  *
- * When the account changes, the document cache is cleared so data from the
- * previous account is never shown.
+ * When the account changes (sign-out included), the document cache is
+ * cleared and the password vault locked, so nothing from the previous
+ * account is shown or usable.
  */
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { resetDocStore } from "./docStore";
+import { lockVault } from "./vaultKeyStore";
 
 export interface AuthState {
   user: User | null;
@@ -28,7 +30,10 @@ const setState = (next: AuthState) => {
   if (next.user === state.user && next.loading === state.loading) return;
   const accountChanged = next.user?.uid !== state.user?.uid;
   state = next;
-  if (accountChanged) resetDocStore();
+  if (accountChanged) {
+    lockVault("account");
+    resetDocStore();
+  }
   readers.forEach((notify) => notify());
 };
 

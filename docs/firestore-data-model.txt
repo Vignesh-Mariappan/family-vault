@@ -15,6 +15,8 @@ users/
       PERSONAL | PROFESSIONAL | HEALTH | INVESTMENTS | EDUCATIONAL | HOME: [ DocEntry ]
       c_3f9a...: [ DocEntry ]       # one key per custom category id
       # Keys are created lazily by arrayUnion on the first upload.
+    passwords: [ ... ]              # LEGACY, only until the owner's first vault unlock moves it
+                                    # to vaults/{uid} and deletes it. Rules: can only be deleted.
 
 DocEntry:
   id: "uuid"
@@ -44,15 +46,38 @@ families/
   # new user adding themselves (api/membership.ts does the rest). Removing a
   # member, or leaving, takes them out of members, creates families/<new>
   # { createdBy, members: [them] } and sets their users/{uid} familyId to it
-  # with role "Admin". Their documents, passwords and Storage files don't
-  # move. Deleting a vault (only when alone) deletes users/{uid}, the family,
+  # with role "Admin". Their documents, password vault and Storage files don't
+  # move. Deleting a vault (only when alone) deletes users/{uid}, vaults/{uid}, the family,
   # its Household and documents/{uid}/ and household/{familyId}/ in Storage.
+
+vaults/
+  uid456/                           # a member's password vault: ONLY its owner reads or writes it
+    version: 1
+    kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 600000 }   # rules refuse < 600,000
+    salt: "<base64, 16 bytes>"      # new on every passphrase change
+    wrappedDekByPassphrase: { iv: "<base64, 12 bytes>", data: "<base64>" }
+    wrappedDekByRecovery:   { iv: "<base64, 12 bytes>", data: "<base64>" }
+    entries: [
+      { id: "uuid", iv: "<base64, 12 bytes>", ciphertext: "<base64 AES-GCM>",
+        createdAt: "ISO 8601", updatedAt: "ISO 8601" }
+    ]
+    legacyNotice: true              # optional: passwords were moved in from users/{uid}; unset once dismissed
+  # Envelope encryption (src/lib/vaultCrypto.ts): a random AES-GCM 256 data key
+  # encrypts each whole entry {website, username, password, notes} with a fresh IV
+  # and ["familyvault", 1, "entry", uid, id] as additional data. The data key is
+  # stored only wrapped: by a PBKDF2 key from the vault passphrase, and by an
+  # HKDF key from the 160-bit recovery key shown once at setup. Changing the
+  # passphrase re-wraps the data key; entries are never re-encrypted.
+  # users/{uid}.passwords (legacy, public key) is moved here and deleted, in one
+  # transaction, on the first unlock (services/passwords.service.ts).
 
 households/
   family123/                        # same id as the family: its shared vault (src/lib/vault.ts)
     customCategories: [ ... ]       # same shapes as on users/{uid}
     documents: { categoryKey: [ DocEntry ] }
-    passwords: [ ... ]
+    passwords: [ ... ]              # RETIRED (public legacy key): can't be added to or changed; members copy
+                                    # entries into their own vaults; an Admin moves the rest into theirs and
+                                    # deletes it (firestore.rules, services/passwords.service.ts)
   # Any member of the family reads and writes it (content fields only, firestore.rules).
   # Created by the first write (services/vault.ts ensureVault). Stays with the family:
   # a member who is removed or leaves loses it; its file links are renewed then.

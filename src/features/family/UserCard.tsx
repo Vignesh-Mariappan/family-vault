@@ -4,7 +4,6 @@ import { Avatar, AvatarFallback, AvatarImage } from "@radix-ui/react-avatar";
 import { ArrowUpRight, KeyRound } from "lucide-react";
 import { memberName } from "@/hooks/useFamily";
 import { useVaultStats } from "@/hooks/useVaultStats";
-import { pluralize } from "@/lib/format";
 import type { UserProfile } from "@/types";
 import { initials, MEMBER_HUES } from "./memberHues";
 
@@ -64,11 +63,11 @@ function UserCard({ member, index, isCurrentUser }: UserCardProps) {
             to={`/password-vault/${member.uid}`}
             state={linkState}
             aria-label="Password Vault"
-            title={`Password Vault · ${pluralize(stats.passwords, "entry", "entries")}`}
+            title="Password Vault"
             className="flex h-11 items-center gap-2 rounded-full border border-foreground/15 bg-background/40 px-4 text-sm font-semibold backdrop-blur transition-colors hover:bg-background/70 outline-none focus-visible:ring-4 focus-visible:ring-signal/30"
           >
             <KeyRound className="h-4 w-4" aria-hidden />
-            <span className="figure">{stats.passwords}</span>
+            <span className="hidden min-[400px]:inline">Passwords</span>
           </Link>
         )}
       </div>

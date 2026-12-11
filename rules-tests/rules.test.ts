@@ -11,6 +11,7 @@ import {
   getDoc,
   getDocs,
   query,
+  runTransaction,
   setDoc,
   setLogLevel,
   updateDoc,
@@ -24,6 +25,19 @@ import { deleteObject, getBytes, ref, uploadBytes, type FirebaseStorage } from "
  * The Other family: zed (Admin). Each test starts from this seed.
  */
 let env: RulesTestEnvironment;
+
+/** A well-formed password vault (the values are placeholders: rules can't check the crypto). */
+const b64 = (bytes: number, fill = 1) => Buffer.alloc(bytes, fill).toString("base64");
+const wrapped = (fill = 2) => ({ iv: b64(12, fill), data: b64(48, fill) });
+const VAULT = {
+  version: 1,
+  kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 600_000 },
+  salt: b64(16),
+  wrappedDekByPassphrase: wrapped(2),
+  wrappedDekByRecovery: wrapped(3),
+  entries: [] as unknown[],
+};
+const ENTRY = { id: "p1", iv: b64(12, 4), ciphertext: b64(64, 5), createdAt: "2026-12-11T00:00:00.000Z", updatedAt: "2026-12-11T00:00:00.000Z" };
 
 const PROFILE = { displayName: "", nickName: "" };
 const seed = async () => {
@@ -72,12 +86,11 @@ describe("users/{uid}", () => {
     await assertFails(getDoc(doc(anon().db, "users/arjun")));
   });
 
-  it("you can change your own documents, passwords, categories and nickname", async () => {
+  it("you can change your own documents, categories and nickname", async () => {
     const { db } = as("arjun");
     const me = doc(db, "users/arjun");
     await assertSucceeds(updateDoc(me, { "documents.PERSONAL": arrayUnion({ id: "d1", title: "Passport" }) }));
     await assertSucceeds(updateDoc(me, { "documents.c_x": deleteField() }));
-    await assertSucceeds(updateDoc(me, { passwords: arrayUnion({ id: "p1" }) }));
     await assertSucceeds(updateDoc(me, { customCategories: [{ id: "c_1", title: "Insurance" }] }));
     await assertSucceeds(updateDoc(me, { nickName: "AJ" }));
   });
@@ -98,6 +111,102 @@ describe("users/{uid}", () => {
     await assertFails(deleteDoc(doc(db, "users/arjun")));
     await assertFails(deleteDoc(doc(as("arjun").db, "users/arjun")));
     await assertFails(getDocs(collection(db, "users")));
+  });
+});
+
+describe("users/{uid}.passwords (legacy: passwords now live in vaults/{uid})", () => {
+  const legacy = [{ id: "p1", website: "bank", username: "m", password: "U2FsdGVkX1...", notes: "" }];
+  const seedLegacy = () =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, "users/maya"), { passwords: legacy });
+    });
+
+  it("can't be added to, changed or created any more", async () => {
+    const db = as("arjun").db; // has no passwords field
+    await assertFails(updateDoc(doc(db, "users/arjun"), { passwords: arrayUnion({ id: "p1" }) }));
+    await assertFails(updateDoc(doc(db, "users/arjun"), { passwords: [] }));
+    await seedLegacy();
+    const maya = as("maya").db;
+    await assertFails(updateDoc(doc(maya, "users/maya"), { passwords: arrayUnion({ id: "p2" }) }));
+    await assertFails(updateDoc(doc(maya, "users/maya"), { passwords: [] }));
+  });
+
+  it("other fields still change while the legacy list is there", async () => {
+    await seedLegacy();
+    await assertSucceeds(updateDoc(doc(as("maya").db, "users/maya"), { nickName: "M", "documents.PERSONAL": [] }));
+  });
+
+  it("the move: one transaction writes the vault and deletes the old list", async () => {
+    await seedLegacy();
+    const db = as("maya").db;
+    await assertSucceeds(setDoc(doc(db, "vaults/maya"), VAULT));
+    await assertSucceeds(
+      runTransaction(db, async (tx) => {
+        await tx.get(doc(db, "users/maya"));
+        await tx.get(doc(db, "vaults/maya"));
+        tx.update(doc(db, "vaults/maya"), { entries: [ENTRY], legacyNotice: true });
+        tx.update(doc(db, "users/maya"), { passwords: deleteField() });
+      })
+    );
+    // Nobody else can delete it for them.
+    await seedLegacy();
+    await assertFails(updateDoc(doc(as("arjun").db, "users/maya"), { passwords: deleteField() }));
+  });
+});
+
+describe("vaults/{uid}: a member's password vault, theirs alone", () => {
+  const seedVault = () =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, "vaults/arjun"), { ...VAULT, entries: [ENTRY] });
+    });
+
+  it("the owner creates, reads, adds entries, re-wraps and deletes it", async () => {
+    const db = as("arjun").db;
+    const mine = doc(db, "vaults/arjun");
+    await assertSucceeds(getDoc(mine)); // before it exists: the app listens from the start
+    await assertSucceeds(setDoc(mine, VAULT));
+    await assertSucceeds(getDoc(mine));
+    await assertSucceeds(updateDoc(mine, { entries: [ENTRY] }));
+    await assertSucceeds(updateDoc(mine, { salt: b64(16, 7), wrappedDekByPassphrase: wrapped(9), kdf: { ...VAULT.kdf, iterations: 1_000_000 } }));
+    await assertSucceeds(updateDoc(mine, { legacyNotice: true }));
+    await assertSucceeds(updateDoc(mine, { legacyNotice: deleteField() }));
+    await assertSucceeds(deleteDoc(mine));
+  });
+
+  it("a family member can't read, create, change or delete it (not even the Admin)", async () => {
+    await seedVault();
+    const maya = as("maya").db;
+    await assertFails(getDoc(doc(maya, "vaults/arjun")));
+    await assertFails(updateDoc(doc(maya, "vaults/arjun"), { entries: [] }));
+    await assertFails(deleteDoc(doc(maya, "vaults/arjun")));
+    await assertFails(setDoc(doc(maya, "vaults/newcomer"), VAULT));
+    await assertFails(getDocs(collection(maya, "vaults")));
+  });
+
+  it("a stranger or an anonymous visitor gets nothing", async () => {
+    await seedVault();
+    for (const db of [as("zed").db, anon().db]) {
+      await assertFails(getDoc(doc(db, "vaults/arjun")));
+      await assertFails(updateDoc(doc(db, "vaults/arjun"), { entries: [] }));
+      await assertFails(deleteDoc(doc(db, "vaults/arjun")));
+    }
+  });
+
+  it("must stay well-formed: both wrapped keys, a strong key derivation, nothing extra", async () => {
+    const mine = doc(as("arjun").db, "vaults/arjun");
+    const { wrappedDekByRecovery: _dropped, ...noRecovery } = VAULT;
+    await assertFails(setDoc(mine, noRecovery));
+    await assertFails(setDoc(mine, { ...VAULT, kdf: { ...VAULT.kdf, iterations: 100_000 } }));
+    await assertFails(setDoc(mine, { ...VAULT, kdf: { ...VAULT.kdf, hash: "SHA-1" } }));
+    await assertFails(setDoc(mine, { ...VAULT, salt: b64(8) }));
+    await assertFails(setDoc(mine, { ...VAULT, version: 2 }));
+    await assertFails(setDoc(mine, { ...VAULT, passwords: [] }));
+    await assertFails(setDoc(mine, { ...VAULT, wrappedDekByPassphrase: { iv: b64(12), data: "" } }));
+    await assertFails(setDoc(mine, { ...VAULT, entries: {} }));
+    await assertFails(setDoc(mine, { ...VAULT, legacyNotice: false }));
+    await seedVault();
+    await assertFails(updateDoc(mine, { wrappedDekByPassphrase: deleteField() }));
+    await assertFails(updateDoc(mine, { "kdf.iterations": 1 }));
   });
 });
 
@@ -304,7 +413,32 @@ describe("households/{familyId}: the family's shared vault", () => {
     await assertSucceeds(updateDoc(doc(arjun, "households/raman"), { "documents.HOME": [], customCategories: [] }));
     const maya = as("maya").db;
     await assertSucceeds(getDoc(doc(maya, "households/raman")));
-    await assertSucceeds(updateDoc(doc(maya, "households/raman"), { passwords: arrayUnion({ id: "p1" }) }));
+    await assertSucceeds(updateDoc(doc(maya, "households/raman"), { "documents.HOME": [] }));
+  });
+
+  it("shared passwords are retired: nobody adds or changes them; only an Admin deletes the list", async () => {
+    const arjun = as("arjun").db;
+    await assertFails(setDoc(doc(arjun, "households/raman"), { passwords: [] }));
+    await seedHousehold(); // has the old list
+    const maya = as("maya").db;
+    for (const db of [arjun, maya]) {
+      await assertFails(updateDoc(doc(db, "households/raman"), { passwords: arrayUnion({ id: "p1" }) }));
+      await assertFails(updateDoc(doc(db, "households/raman"), { passwords: [{ id: "x" }] }));
+    }
+    // Documents still change while the old list is there.
+    await assertSucceeds(updateDoc(doc(arjun, "households/raman"), { "documents.HOME": [] }));
+    await assertFails(updateDoc(doc(arjun, "households/raman"), { passwords: deleteField() }));
+    await assertFails(updateDoc(doc(as("zed").db, "households/raman"), { passwords: deleteField() }));
+    // The Admin moves them into their own vault and deletes the list, in one transaction.
+    await assertSucceeds(setDoc(doc(maya, "vaults/maya"), VAULT));
+    await assertSucceeds(
+      runTransaction(maya, async (tx) => {
+        await tx.get(doc(maya, "households/raman"));
+        await tx.get(doc(maya, "vaults/maya"));
+        tx.update(doc(maya, "vaults/maya"), { entries: [ENTRY], legacyNotice: true });
+        tx.update(doc(maya, "households/raman"), { passwords: deleteField() });
+      })
+    );
   });
 
   it("a member can read it before it exists (Home listens to it from the start)", async () => {

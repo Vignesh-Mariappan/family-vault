@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ArrowUpRight, FileStack, HardDrive, KeyRound, UsersRound } from "lucide-react";
+import { ArrowUpRight, FileStack, Files, HardDrive, UsersRound } from "lucide-react";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { BUILT_IN_CATEGORIES } from "@/config/categories";
 import { useAuthUser } from "@/hooks/useAuth";
@@ -46,7 +46,8 @@ function VaultSummary({ uid, members }: { uid: string; members: number }) {
           <dl className="grid w-full grid-cols-3 gap-2 sm:w-auto sm:gap-x-8 text-sm">
             {[
               { Icon: HardDrive, label: "Stored", value: <AnimatedNumber value={stats.bytes} format={formatSize} /> },
-              { Icon: KeyRound, label: "Passwords", value: <AnimatedNumber value={stats.passwords} /> },
+              // Passwords are counted only inside the vault: its record is the owner's alone.
+              { Icon: Files, label: "Files", value: <AnimatedNumber value={stats.files} /> },
               { Icon: UsersRound, label: "Family", value: <AnimatedNumber value={members} /> },
             ].map(({ Icon, label, value }) => (
               <div key={label} className="flex min-w-0 flex-col rounded-2xl bg-background/40 px-3 py-2.5 sm:bg-transparent sm:p-0">

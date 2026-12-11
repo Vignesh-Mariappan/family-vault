@@ -5,7 +5,7 @@ import { STORAGE_KEYS } from "@/lib/localStore";
  * resets on reload.
  */
 import { authControl, authState, db, fakeUrl, storageControl, type FakeUser } from "../src/test/fakeFirebase";
-import { encryptPassword } from "../src/lib/crypto";
+import { encryptPassword } from "../src/lib/legacyCrypto";
 
 const FAMILY = "demo-family";
 const MB = 1024 * 1024;
@@ -80,6 +80,8 @@ export function seedDemo() {
       HOME: [doc("maya", "HOME", "Rental agreement", [["lease.pdf", 1.8 * MB]], 60)],
       c_vehicle: [doc("maya", "c_vehicle", "Car insurance", [["policy.pdf", 700_000]], 15)],
     },
+    // Old-style (legacy key) passwords: opening Passwords as Maya shows the
+    // vault setup, then moves these into her encrypted vault.
     passwords: [
       password("p1", "netflix.com", "maya@example.com", "Popcorn!2026", "Family plan, 4 screens"),
       password("p2", "Home Wi-Fi", "Raman_5G", "sunflower-terrace-42"),

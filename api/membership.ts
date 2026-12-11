@@ -13,7 +13,8 @@
  *  - leave            A member moves to a vault of their own, the same way.
  *                     The last Admin can't leave: they promote someone first.
  *  - delete-vault     Someone alone in their family deletes it for good: their
- *                     files, records, the Household and their sign-in account.
+ *                     files, records (password vault included), the Household
+ *                     and their sign-in account.
  *
  * The Household (households/{familyId}, household/{familyId}/ in Storage)
  * belongs to the family: whoever is removed or leaves loses it.
@@ -227,6 +228,7 @@ export async function finishVaultDeletion(tx: Tx, callerUid: string, familyId: s
   if (!m || m.familyId !== familyId) return refuse(409, "changed");
   if (m.others.length) return refuse(409, "not_alone");
   tx.delete(`users/${callerUid}`);
+  tx.delete(`vaults/${callerUid}`); // their password vault (encrypted; only they could open it)
   tx.delete(`families/${familyId}`);
   tx.delete(`households/${familyId}`);
   return { ok: true, familyId };
