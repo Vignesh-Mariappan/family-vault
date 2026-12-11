@@ -41,6 +41,34 @@ export const inviteMember = async (email: string, familyId: string): Promise<{ e
   }
 };
 
+/** Why the server refused a removal, in words for the Admin. */
+const REMOVE_ERRORS: Record<string, string> = {
+  not_admin: "Only an Admin can remove members.",
+  cannot_remove_self: "You can't remove yourself.",
+  cannot_remove_admin: "Admins can't be removed.",
+  not_a_member: "They're no longer in the family.",
+  not_configured: "Removing members isn't set up on the server yet (FIREBASE_SERVICE_ACCOUNT).",
+};
+
+/**
+ * Removes a member from the caller's family (api/remove-member.ts). They
+ * move to a vault of their own and keep everything they stored; Firestore
+ * rules allow no client to change membership, so the server does it.
+ * Throws an Error with a message for the Admin when it was refused.
+ */
+export const removeMember = async (uid: string): Promise<{ emailed: boolean }> => {
+  const user = auth.currentUser;
+  if (!user) throw new Error("User not authenticated");
+  const res = await fetch("/api/remove-member", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${await getIdToken(user)}` },
+    body: JSON.stringify({ uid }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { error?: string; emailed?: boolean };
+  if (!res.ok) throw new Error(REMOVE_ERRORS[body.error ?? ""] ?? "Couldn't remove the member. Please try again.");
+  return { emailed: body.emailed === true };
+};
+
 export const removeInvite = (familyId: string, email: string) =>
   updateDoc(doc(db, "families", familyId), { invites: arrayRemove(email) });
 

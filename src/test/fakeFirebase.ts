@@ -208,6 +208,20 @@ export const firestoreControl = {
 };
 
 /** Seed or read documents directly, bypassing the app. */
+/** A server-side (Admin SDK) transaction on the fake: reads now, writes applied together at the end. */
+export const runFakeTransaction = async <T>(
+  work: (tx: { get(path: string): Promise<Data | null>; set(path: string, data: Data): void; update(path: string, data: Data): void }) => Promise<T>
+): Promise<T> => {
+  const writes: (() => void)[] = [];
+  const result = await work({
+    get: async (path) => db.get(path) ?? null,
+    set: (path, data) => void writes.push(() => db.set(path, data)),
+    update: (path, data) => void writes.push(() => db.update(path, data)),
+  });
+  writes.forEach((write) => write());
+  return result;
+};
+
 export const db = {
   set(path: string, data: Data) {
     applySet(path, data);

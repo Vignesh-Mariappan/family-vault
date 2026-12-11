@@ -57,8 +57,8 @@ export default function CategoryDocumentsPage({ category, title, emptyStateLabel
   );
   const activeEditId = useActiveDocumentEdit();
   // Only the owner may change their documents: Firestore rules let a user
-  // write their own record only, so for anyone else (Admins included) Edit
-  // and Delete would just fail. Viewing and downloading stay available.
+  // write their own record only, so for anyone else (Admins included)
+  // Upload, Edit and Delete would just fail. Viewing and downloading stay.
   const uid = useAuthUser()?.uid;
   const canModify = !!uid && !!memberid && uid === memberid;
   const { upload, edit, remove } = useDocumentMutations(memberid, category);
@@ -133,14 +133,16 @@ export default function CategoryDocumentsPage({ category, title, emptyStateLabel
         title={title}
         meta={loading ? null : `${pluralize(docs.length, "document")} · ${formatBytes(totalBytes, 1)}`}
         actions={
-          <Button onClick={() => setUploadOpen(true)} className="sheen cursor-pointer" aria-label="Upload Document">
-            <Upload className="h-4 w-4" aria-hidden />
-            Upload
-          </Button>
+          canModify && (
+            <Button onClick={() => setUploadOpen(true)} className="sheen cursor-pointer" aria-label="Upload Document">
+              <Upload className="h-4 w-4" aria-hidden />
+              Upload
+            </Button>
+          )
         }
       />
 
-      <UploadDrawer open={uploadOpen} onClose={closeUpload} onSubmit={upload} />
+      {canModify && <UploadDrawer open={uploadOpen} onClose={closeUpload} onSubmit={upload} />}
 
       {canModify && (
         <EditDocumentDrawer
@@ -200,7 +202,7 @@ export default function CategoryDocumentsPage({ category, title, emptyStateLabel
               ? `No documents match “${search}”.`
               : `No ${emptyStateLabel ?? category.toLowerCase()} documents uploaded yet.`}
           </p>
-          {!search && (
+          {!search && canModify && (
             <Button variant="outline" className="cursor-pointer" onClick={() => setUploadOpen(true)}>
               <Upload className="h-4 w-4" aria-hidden /> Add the first one
             </Button>

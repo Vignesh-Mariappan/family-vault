@@ -1,13 +1,16 @@
 import { PopoverClose } from "@radix-ui/react-popover";
-import { MailPlus, RotateCw, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { MailPlus, RotateCw, Trash2, UserMinus } from "lucide-react";
+import { memo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
-import { useFamilyDoc, useFamilyId } from "@/hooks/useFamily";
-import { removeInvite, sendInviteEmail } from "@/services/family.service";
-import type { UserProfile } from "@/types";
+import { useAuthUser } from "@/hooks/useAuth";
+import { memberName, useFamilyDoc, useFamilyId } from "@/hooks/useFamily";
+import { useDocSelector, userPath } from "@/hooks/useFirestoreDoc";
+import { shallowEqual } from "@/lib/structuralSharing";
+import { removeInvite, removeMember, sendInviteEmail } from "@/services/family.service";
+import { UserRole, type UserDoc, type UserProfile } from "@/types";
 
 const initials = (name: string) =>
   name
@@ -26,27 +29,97 @@ function SectionTitle({ title, count }: { title: string; count: number }) {
   );
 }
 
-function MembersList({ members }: { members: readonly UserProfile[] }) {
+const pluralize = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** What a member has stored: it all goes with them if they're removed. */
+const selectStored = (s: { data: UserDoc | null }) => ({
+  documents: Object.values(s.data?.documents ?? {}).reduce((total, list) => total + (list?.length ?? 0), 0),
+  passwords: s.data?.passwords?.length ?? 0,
+});
+
+function RemoveMemberButton({ member }: { member: UserProfile }) {
+  const name = memberName(member) || member.email;
+  const stored = useDocSelector(userPath(member.uid), selectStored, shallowEqual);
+  const [open, setOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const goesWith =
+    stored.documents || stored.passwords
+      ? `Their ${[stored.documents && pluralize(stored.documents, "document"), stored.passwords && pluralize(stored.passwords, "password")].filter(Boolean).join(" and ")} will go with them.`
+      : "They haven't stored anything yet.";
+
+  const handleRemove = async () => {
+    setRemoving(true);
+    try {
+      const { emailed } = await removeMember(member.uid);
+      toast.success(`${name} was removed from the family.${emailed ? " We've emailed them." : ""}`);
+      // The row disappears with the next family snapshot.
+    } catch (error) {
+      console.error("Error removing member:", error);
+      toast.error(error instanceof Error ? error.message : "Couldn't remove the member. Please try again.");
+      setRemoving(false);
+      setOpen(false);
+    }
+  };
+
+  return (
+    <Popover open={open} onOpenChange={(next) => !removing && setOpen(next)}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={`Remove ${name}`}
+          title="Remove from family"
+          className="shrink-0 cursor-pointer rounded-full text-destructive hover:bg-destructive hover:text-white"
+        >
+          <UserMinus className="h-4 w-4" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-72" role="alertdialog" aria-label={`Remove ${name}`}>
+        <p className="mb-1 font-display text-base font-semibold">Remove {name} from the family?</p>
+        <p className="mb-1 text-sm">They'll be moved to their own vault and keep everything they stored. {goesWith}</p>
+        <p className="mb-3 text-xs text-muted-foreground">They'll need a new invitation to come back.</p>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" size="sm" className="cursor-pointer" onClick={() => setOpen(false)} disabled={removing}>
+            Cancel
+          </Button>
+          <Button variant="destructive" size="sm" className="cursor-pointer" onClick={handleRemove} disabled={removing}>
+            {removing ? "Removing…" : "Remove"}
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+const MemberRow = memo(function MemberRow({ member, canRemove }: { member: UserProfile; canRemove: boolean }) {
+  return (
+    <li className="flex items-center gap-3 rounded-3xl bg-secondary/50 p-2.5 pr-4">
+      {member.photoURL ? (
+        <img src={member.photoURL} alt="" className="h-10 w-10 shrink-0 rounded-2xl object-cover" />
+      ) : (
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-background/70 text-sm font-semibold">
+          {initials(member.displayName)}
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-semibold">{member.displayName}</p>
+        <p className="truncate text-xs text-muted-foreground">{member.email}</p>
+      </div>
+      {member.nickName && <span className="hidden shrink-0 rounded-full border px-2.5 py-1 text-xs sm:inline">{member.nickName}</span>}
+      <span className="kicker hidden shrink-0 sm:inline">{member.role}</span>
+      {canRemove && <RemoveMemberButton member={member} />}
+    </li>
+  );
+});
+
+function MembersList({ members, currentUid, isAdmin }: { members: readonly UserProfile[]; currentUid: string | undefined; isAdmin: boolean }) {
   return (
     <section className="panel flex flex-col gap-4 p-5 sm:p-6 animate-rise" style={{ animationDelay: "180ms" }}>
       <SectionTitle title="Vault Members" count={members.length} />
       <ul className="flex flex-col gap-2">
         {members.map((member) => (
-          <li key={member.uid} className="flex items-center gap-3 rounded-3xl bg-secondary/50 p-2.5 pr-4">
-            {member.photoURL ? (
-              <img src={member.photoURL} alt="" className="h-10 w-10 shrink-0 rounded-2xl object-cover" />
-            ) : (
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-background/70 text-sm font-semibold">
-                {initials(member.displayName)}
-              </span>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{member.displayName}</p>
-              <p className="truncate text-xs text-muted-foreground">{member.email}</p>
-            </div>
-            {member.nickName && <span className="hidden shrink-0 rounded-full border px-2.5 py-1 text-xs sm:inline">{member.nickName}</span>}
-            <span className="kicker hidden shrink-0 sm:inline">{member.role}</span>
-          </li>
+          // An Admin removes Members: never themselves, never another Admin (the server enforces it too).
+          <MemberRow key={member.uid} member={member} canRemove={isAdmin && member.uid !== currentUid && member.role !== UserRole.Admin} />
         ))}
       </ul>
     </section>
@@ -147,10 +220,11 @@ function InvitesTable({ familyId, invites, isAdmin }: { familyId: string; invite
 export default function FamilyMembersData({ members, isAdmin }: { members: readonly UserProfile[]; isAdmin: boolean }) {
   const { familyId } = useFamilyId();
   const { data: family } = useFamilyDoc();
+  const currentUid = useAuthUser()?.uid;
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-2">
-      <MembersList members={members} />
+      <MembersList members={members} currentUid={currentUid} isAdmin={isAdmin} />
       {familyId && family?.invites && <InvitesTable familyId={familyId} invites={family.invites} isAdmin={isAdmin} />}
     </div>
   );

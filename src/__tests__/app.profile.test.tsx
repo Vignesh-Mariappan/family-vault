@@ -3,8 +3,9 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "@/test/renderApp";
 import { BOB, seedFamily } from "@/test/fixtures";
-import { authControl, authState, db } from "@/test/fakeFirebase";
-import { inviteEmailApi } from "@/test/setup";
+import { authControl, authState, db, runFakeTransaction } from "@/test/fakeFirebase";
+import { inviteEmailApi, removeMemberApi } from "@/test/setup";
+import { planRemoval } from "../../api/remove-member";
 
 describe("Profile", () => {
   it("shows the signed-in member, their nickname and the copyright footer", async () => {
@@ -132,5 +133,83 @@ describe("Profile", () => {
     await user.click(await screen.findByRole("button", { name: /logout/i }));
     expect(await screen.findByRole("button", { name: /unlock your vault/i })).toBeInTheDocument();
     expect(authState.currentUser).toBeNull();
+  });
+});
+
+describe("Removing a member", () => {
+  it("the Admin removes a Member: they move to their own vault and keep their documents", async () => {
+    seedFamily();
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Remove Bob Member" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remove Bob Member" });
+    expect(dialog).toHaveTextContent("Remove Bob Member from the family?");
+    expect(dialog).toHaveTextContent("Their 1 document will go with them.");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+
+    expect(await screen.findByText("Bob Member was removed from the family. We've emailed them.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("bob@example.com")).not.toBeInTheDocument());
+    expect(removeMemberApi.requests).toEqual([{ uid: "bob", caller: "alice" }]);
+    expect(db.get("families/fam1")!.members).toEqual(["alice", "carol"]);
+    expect(db.get("families/fam_bob_solo")).toEqual({ createdBy: "bob", members: ["bob"], invites: [] });
+    expect(db.get("users/bob")).toMatchObject({ role: "Admin", familyId: "fam_bob_solo" });
+    expect(db.get("users/bob")!.documents.HEALTH).toHaveLength(1);
+  });
+
+  it("says when a member has stored nothing", async () => {
+    seedFamily();
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Remove Carol Member" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("They haven't stored anything yet.");
+  });
+
+  it("cancel keeps them", async () => {
+    seedFamily();
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Remove Bob Member" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(removeMemberApi.requests).toEqual([]);
+    expect(screen.getByText("bob@example.com")).toBeInTheDocument();
+  });
+
+  it("the Admin can't remove themselves; Members see no Remove at all", async () => {
+    seedFamily();
+    renderApp("/profile");
+    await screen.findByRole("button", { name: "Remove Bob Member" });
+    expect(screen.queryByRole("button", { name: /remove alice/i })).not.toBeInTheDocument();
+  });
+
+  it("a Member sees no Remove buttons", async () => {
+    seedFamily({ signIn: false });
+    authControl.setUser(BOB);
+    renderApp("/profile");
+    await screen.findByText("carol@example.com");
+    expect(screen.queryByRole("button", { name: /^remove /i })).not.toBeInTheDocument();
+  });
+
+  it("shows the server's refusal and keeps the member", async () => {
+    seedFamily();
+    removeMemberApi.status = 500;
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Remove Bob Member" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText(/couldn't remove the member/i)).toBeInTheDocument();
+    expect(db.get("families/fam1")!.members).toContain("bob");
+  });
+
+  it("a removed member with the app open is told, and lands in their own vault", async () => {
+    seedFamily({ signIn: false });
+    authControl.setUser(BOB);
+    renderApp("/categories/alice");
+    expect(await screen.findByRole("heading", { name: "Ally" })).toBeInTheDocument();
+
+    // Alice removes Bob on her phone (the server's writes).
+    await runFakeTransaction((tx) => planRemoval(tx, "alice", "bob", "fam_bob_solo"));
+
+    expect(await screen.findByText(/no longer part of that family/i)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Ally" })).not.toBeInTheDocument());
   });
 });

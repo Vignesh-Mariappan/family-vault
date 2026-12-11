@@ -205,6 +205,36 @@ describe("families/{id}", () => {
   });
 });
 
+describe("after the server removes a member (api/remove-member.ts)", () => {
+  // The Admin SDK's writes, which bypass rules: arjun moves into a vault of his own.
+  const removeArjun = () =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore() as unknown as Firestore;
+      await updateDoc(doc(db, "families/raman"), { members: ["maya"] });
+      await setDoc(doc(db, "families/arjun_solo"), { createdBy: "arjun", members: ["arjun"], invites: [] });
+      await updateDoc(doc(db, "users/arjun"), { familyId: "arjun_solo", role: "Admin" });
+    });
+
+  it("the removed member loses the family, and keeps their own vault", async () => {
+    await removeArjun();
+    const { db, storage } = as("arjun");
+    await assertFails(getDoc(doc(db, "families/raman")));
+    await assertFails(getDoc(doc(db, "users/maya")));
+    await assertSucceeds(getDoc(doc(db, "families/arjun_solo")));
+    await assertSucceeds(getDoc(doc(db, "users/arjun")));
+    await assertSucceeds(getBytes(ref(storage, "documents/arjun/PERSONAL/d1/passport.pdf")));
+    // As the Admin of their own vault they can invite people there.
+    await assertSucceeds(updateDoc(doc(db, "families/arjun_solo"), { invites: arrayUnion("friend@example.com") }));
+  });
+
+  it("the family loses the removed member's records and files", async () => {
+    await removeArjun();
+    const { db, storage } = as("maya");
+    await assertFails(getDoc(doc(db, "users/arjun")));
+    await assertFails(getBytes(ref(storage, "documents/arjun/PERSONAL/d1/passport.pdf")));
+  });
+});
+
 describe("Storage documents/{owner}/...", () => {
   const FILE = "documents/arjun/PERSONAL/d1/passport.pdf";
 
