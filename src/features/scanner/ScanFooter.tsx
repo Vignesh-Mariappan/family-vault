@@ -5,15 +5,19 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuthUser } from "@/hooks/useAuth";
 import { useDocSelector, userPath } from "@/hooks/useFirestoreDoc";
+import { useFamilyId } from "@/hooks/useFamily";
+import { HOUSEHOLD_ROUTE_ID, householdOwner, vaultPath } from "@/lib/vault";
+import { readLocal, STORAGE_KEYS, writeLocal } from "@/lib/localStore";
 import { formatBytes } from "@/lib/format";
 import { addCustomCategory } from "@/services/categories.service";
 import { uploadDocument, type UploadSource } from "@/services/documents/documents.service";
 import { findCategoryOption } from "@/config/categories";
 import { createScanPage, MAX_SCAN_PAGES, pagesToPdf, ScanPageError, startPageFiles, type ScanPage } from "./lib/scanPages";
 import type { CustomCategory, UserDoc } from "@/types";
-import { DocumentScanner, type SaveCallbacks, type ScanSaveRequest } from "./DocumentScanner";
+import { DocumentScanner, type SaveCallbacks, type ScanDestination, type ScanSaveRequest } from "./DocumentScanner";
 
 const NO_CATEGORIES: CustomCategory[] = [];
+const NOTHING_CREATED: Record<ScanDestination, CustomCategory[]> = { me: [], household: [] };
 const selectCustomCategories = (s: { data: UserDoc | null }) => s.data?.customCategories ?? NO_CATEGORIES;
 
 /** Messages we wrote ourselves are safe to show; Firebase internals are not. */
@@ -25,19 +29,31 @@ const readableMessage = (error: unknown, fallback: string) => {
 /**
  * The scan button in the middle of the phone dock. Tapping it offers
  * the camera or the gallery (several photos at once); the scanner screen then collects more pages, crops,
- * compresses and saves them to the signed-in user's own vault (Firestore
- * rules only let a user write their own record).
+ * compresses and saves them to the signed-in user's own vault or to the
+ * family's Household (the only two vaults the rules let them write).
  */
 export default function ScanFooter() {
   const navigate = useNavigate();
   const user = useAuthUser();
-  const storedCategories = useDocSelector(userPath(user?.uid), selectCustomCategories);
+  const { familyId } = useFamilyId();
   const [open, setOpen] = useState(false);
+  const [chosenDestination, setChosenDestination] = useState<ScanDestination>(() =>
+    readLocal(STORAGE_KEYS.scannerDestination) === "household" ? "household" : "me"
+  );
+  // No family (yet): there is no Household to save to.
+  const destination: ScanDestination = familyId ? chosenDestination : "me";
+  const toHousehold = destination === "household" && !!familyId;
+  // The Household record is only listened to while the scanner is open on it.
+  const storedCategories = useDocSelector(
+    toHousehold ? (open ? vaultPath(householdOwner(familyId)) : null) : userPath(user?.uid),
+    selectCustomCategories
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [pages, setPages] = useState<ScanPage[]>([]);
   const [adding, setAdding] = useState(0);
   // Categories created during this scan, until the live snapshot includes them.
-  const [createdCategories, setCreatedCategories] = useState<CustomCategory[]>([]);
+  const [createdByDestination, setCreated] = useState(NOTHING_CREATED);
+  const createdCategories = createdByDestination[destination];
   const cameraInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const pageCount = useRef(0);
@@ -87,12 +103,21 @@ export default function ScanFooter() {
     pageCount.current = 0;
     setOpen(false);
     setPages([]);
-    setCreatedCategories([]);
+    setCreated(NOTHING_CREATED);
+  };
+
+  const changeDestination = (next: ScanDestination) => {
+    setChosenDestination(next);
+    writeLocal(STORAGE_KEYS.scannerDestination, next);
   };
 
   const handleSave = async (request: ScanSaveRequest, { onStatus, onCategoryCreated }: SaveCallbacks) => {
     const uid = user?.uid;
     if (!uid) throw new Error("You're signed out. Sign in again to save.");
+    // Captured once: the choice is locked while saving.
+    const target = destination;
+    const owner = toHousehold ? householdOwner(familyId) : uid;
+    const routeId = toHousehold ? HOUSEHOLD_ROUTE_ID : uid;
     const total = pages.length;
 
     // Everything that doesn't depend on something else starts at once:
@@ -112,11 +137,11 @@ export default function ScanFooter() {
       }
       let created: CustomCategory;
       try {
-        created = await addCustomCategory(uid, request.category.title, request.category.icon);
+        created = await addCustomCategory(owner, request.category.title, request.category.icon);
       } catch (error) {
         throw new Error(readableMessage(error, "The category couldn't be created. Check your connection and try again."));
       }
-      setCreatedCategories((all) => [...all, created]);
+      setCreated((all) => ({ ...all, [target]: [...all[target], created] }));
       onCategoryCreated(created.id);
       return { key: created.id, label: created.title, route: `custom/${created.id}` };
     })();
@@ -146,7 +171,7 @@ export default function ScanFooter() {
     const savedFiles: File[] = [];
     try {
       // Pages are already compressed: don't re-encode them a second time.
-      await uploadDocument(uid, category.key, request.title, sources, {
+      await uploadDocument(owner, category.key, request.title, sources, {
         compress: false,
         onProgress: (progress) => {
           const bytes = progress.reduce((s, f) => s + f.totalBytes, 0);
@@ -168,12 +193,12 @@ export default function ScanFooter() {
     const originalBytes = pages.reduce((sum, p) => sum + p.file.size, 0);
     const savedBytes = savedFiles.reduce((sum, f) => sum + f.size, 0);
     reset();
-    toast.success(`“${request.title}” saved to ${category.label}`, {
+    toast.success(`“${request.title}” saved to ${category.label}${toHousehold ? " in the Household" : ""}`, {
       description:
         originalBytes > savedBytes
           ? `${formatBytes(savedBytes, 1)} (compressed from ${formatBytes(originalBytes, 1)})`
           : undefined,
-      action: { label: "View", onClick: () => navigate(`/categories/${uid}/${category.route}`) },
+      action: { label: "View", onClick: () => navigate(`/categories/${routeId}/${category.route}`) },
       duration: 6000,
     });
   };
@@ -233,6 +258,8 @@ export default function ScanFooter() {
         onPagesChange={setPages}
         addingPages={adding > 0}
         customCategories={customCategories}
+        destination={familyId ? destination : null}
+        onDestinationChange={changeDestination}
         onTakePhoto={() => cameraInput.current?.click()}
         onChooseFromGallery={() => galleryInput.current?.click()}
         onSave={handleSave}
