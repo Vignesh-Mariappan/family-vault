@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "@/test/renderApp";
 import { BOB, CAROL, seedFamily, seedHousehold } from "@/test/fixtures";
 import { authControl, db, storageControl } from "@/test/fakeFirebase";
+import { householdApi } from "@/test/fakeHouseholdApi";
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -119,5 +120,76 @@ describe("Household: the family's shared vault", () => {
     await uploadPdf(user, "Lease.pdf");
     await waitFor(() => expect(db.get("users/alice")!.documents.HOME).toHaveLength(1));
     expect(db.get("households/fam1")!.documents.HOME).toHaveLength(1);
+  });
+});
+
+describe("Move to Household", () => {
+  it("moves one of your documents into the Household, in the category you pick", async () => {
+    seedFamily();
+    const user = userEvent.setup();
+    renderApp("/categories/alice/personal");
+    const row = (await screen.findByText("Passport")).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "Move to Household" }));
+    const dialog = await screen.findByRole("dialog", { name: /move “passport” to the household/i });
+    expect(dialog).toHaveTextContent("Anyone in the family will be able to change or delete it");
+    const select = within(dialog).getByLabelText("Household category");
+    expect(select).toHaveValue("PERSONAL");
+    await user.selectOptions(select, "HOME");
+    await user.click(within(dialog).getByRole("button", { name: "Move" }));
+
+    expect(await screen.findByText("“Passport” moved to the Household")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Passport")).not.toBeInTheDocument());
+    expect(db.get("users/alice")!.documents.PERSONAL.map((d: { id: string }) => d.id)).toEqual(["d2"]);
+    const [moved] = db.get("households/fam1")!.documents.HOME;
+    expect(moved).toMatchObject({ id: "d1", title: "Passport" });
+    expect(storageControl.objects.has("documents/alice/PERSONAL/d1/d1.pdf")).toBe(false);
+    expect(storageControl.objects.has("household/fam1/HOME/d1/d1.pdf")).toBe(true);
+  });
+
+  it("suggests the Household category with the same name for a custom category", async () => {
+    seedFamily();
+    seedHousehold();
+    db.update("households/fam1", { customCategories: [{ id: "c_hh", title: "Vehicle", icon: "Car", createdAt: "2026-01-01" }] });
+    db.update("users/alice", {
+      customCategories: [{ id: "c_mine", title: "vehicle", icon: "Car", createdAt: "2026-01-01" }],
+      "documents.c_mine": [{ id: "v1", title: "RC book", uploadedAt: "2026-01-01", files: [{ name: "rc.pdf", url: "https://fake.storage/documents%2Falice%2Fc_mine%2Fv1%2Frc.pdf", type: "application/pdf", size: 1 }] }],
+    });
+    storageControl.objects.set("documents/alice/c_mine/v1/rc.pdf", { size: 1, type: "application/pdf" });
+    const user = userEvent.setup();
+    renderApp("/categories/alice/custom/c_mine");
+    const row = (await screen.findByText("RC book")).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "Move to Household" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByLabelText("Household category")).toHaveValue("c_hh"));
+  });
+
+  it("isn't offered on someone else's vault or in the Household itself", async () => {
+    seedFamily();
+    seedHousehold();
+    renderApp("/categories/bob/health");
+    await screen.findByText("Blood report");
+    expect(screen.queryByRole("button", { name: "Move to Household" })).not.toBeInTheDocument();
+  });
+
+  it("isn't offered inside the Household", async () => {
+    seedFamily();
+    seedHousehold();
+    renderApp("/categories/household/home");
+    await screen.findByText("Boiler warranty");
+    expect(screen.queryByRole("button", { name: "Move to Household" })).not.toBeInTheDocument();
+  });
+
+  it("a failed move keeps the document and says so", async () => {
+    seedFamily();
+    householdApi.failCopy = () => true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = userEvent.setup();
+    renderApp("/categories/alice/personal");
+    const row = (await screen.findByText("Passport")).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "Move to Household" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Move" }));
+    expect(await screen.findByText("Couldn't move the document. Please try again.")).toBeInTheDocument();
+    expect(db.get("users/alice")!.documents.PERSONAL).toHaveLength(2);
+    expect(db.get("households/fam1")).toBeUndefined();
   });
 });

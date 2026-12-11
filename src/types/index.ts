@@ -81,6 +81,8 @@ export interface FamilyDoc {
   createdBy: string;
   members: string[];
   invites: string[];
+  /** Set by an Admin; unset means "<Admin>'s Family" (familyDisplayName). */
+  name?: string;
 }
 
 /** The public part of a user record that other family members see. */

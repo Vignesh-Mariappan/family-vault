@@ -20,7 +20,7 @@ describe("family data", () => {
     await screen.findByText("Carol Member");
     db.update("users/bob", { nickName: "Bobby" });
     await screen.findByText("Bobby");
-    const titles = screen.getAllByText(/Ally|Bobby|Carol Member/).map((t) => t.textContent);
+    const titles = screen.getAllByText(/^(Ally|Bobby|Carol Member)$/).map((t) => t.textContent);
     expect(titles).toEqual(["Ally", "Bobby", "Carol Member"]);
   });
 

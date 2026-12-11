@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { resetFakeFirebase } from "./fakeFirebase";
+import { fakeHouseholdFetch, householdApi } from "./fakeHouseholdApi";
 import { fakeMembershipFetch, membershipApi } from "./fakeMembershipApi";
 import { resetAuthStore } from "@/stores/authStore";
 import { resetDocStore } from "@/stores/docStore";
@@ -64,6 +65,7 @@ const realFetch = globalThis.fetch;
 const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   if (url === "/api/membership") return fakeMembershipFetch(init);
+  if (url === "/api/household") return fakeHouseholdFetch(init);
   if (url !== "/api/send-invite") return realFetch(input, init);
   const { email } = JSON.parse(String(init?.body)) as { email: string };
   inviteEmailApi.requests.push({ email, authorization: new Headers(init?.headers).get("authorization") });
@@ -73,6 +75,7 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 beforeEach(() => {
   inviteEmailApi.requests = [];
   membershipApi.reset();
+  householdApi.reset();
   inviteEmailApi.status = 200;
   globalThis.fetch = fakeFetch as typeof fetch;
   // App-wide stores outlive a test's render: start every test from a fresh page load.

@@ -38,6 +38,8 @@ families/
     createdBy: "uid123"
     members: ["uid123", "uid456"]
     invites: ["someone@example.com"]
+    name: "The Mariappans"          # optional, Admin only, trimmed, 1-40 chars. Unset: the app shows
+                                    # "<founding Admin's nickname or Google name>'s Family" (hooks/useFamily.ts)
   # Membership changes only on the server (firestore.rules), except an invited
   # new user adding themselves (api/membership.ts does the rest). Removing a
   # member, or leaving, takes them out of members, creates families/<new>
@@ -54,6 +56,8 @@ households/
   # Any member of the family reads and writes it (content fields only, firestore.rules).
   # Created by the first write (services/vault.ts ensureVault). Stays with the family:
   # a member who is removed or leaves loses it; its file links are renewed then.
+  # Moving a member's document here (api/household.ts) copies its files inside
+  # Storage with the Admin SDK, then removes them from the member's vault.
 
 Firebase Storage path for a Household file:
   household/{familyId}/{categoryKey}/{documentId}/{fileName}

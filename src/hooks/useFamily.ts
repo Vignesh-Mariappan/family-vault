@@ -7,7 +7,7 @@
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { getDocState, subscribeDoc, type DocState } from "@/stores/docStore";
 import { shallowEqual } from "@/lib/structuralSharing";
-import type { FamilyDoc, UserDoc, UserProfile } from "@/types";
+import { UserRole, type FamilyDoc, type UserDoc, type UserProfile } from "@/types";
 import { useAuthUser } from "./useAuth";
 import { familyPath, useDocSelector, userPath } from "./useFirestoreDoc";
 
@@ -126,4 +126,27 @@ export function useUserProfile(uid: string | null | undefined): UserProfile | nu
 /** Display name (nickname first) of a user, or "" until known. */
 export function useMemberName(uid: string | null | undefined): string {
   return useDocSelector<UserDoc, string>(userPath(uid), (s) => memberName(s.data));
+}
+
+/** What the family is called when nobody named it: "<Admin's nickname or Google name>'s Family". */
+export const defaultFamilyName = (createdBy: string | null, profiles: readonly UserProfile[]): string => {
+  const admins = profiles.filter((p) => p.role === UserRole.Admin);
+  // The founder while they're still an Admin here, else the longest-standing Admin.
+  const admin = admins.find((p) => p.uid === createdBy) ?? admins[0];
+  const name = memberName(admin);
+  return name ? `${name}'s Family` : "Your family";
+};
+
+const selectNaming = (s: DocState<FamilyDoc>) => ({ name: s.data?.name ?? "", createdBy: s.data?.createdBy ?? null });
+
+/**
+ * The family's name: the one an Admin set, else the default. `custom` is
+ * the saved name ("" when the default is used). Pass the members' profiles
+ * (useFamilyMembers), which the caller already has.
+ */
+export function useFamilyName(profiles: readonly UserProfile[]): { name: string; custom: string; fallback: string } {
+  const { familyId } = useFamilyId();
+  const { name, createdBy } = useDocSelector<FamilyDoc, ReturnType<typeof selectNaming>>(familyPath(familyId), selectNaming, shallowEqual);
+  const fallback = defaultFamilyName(createdBy, profiles);
+  return { name: name || fallback, custom: name, fallback };
 }

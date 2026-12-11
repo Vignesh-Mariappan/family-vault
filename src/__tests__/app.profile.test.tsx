@@ -273,7 +273,7 @@ describe("Leaving the family", () => {
     expect(db.get(`families/${familyId}`)).toEqual({ createdBy: "bob", members: ["bob"], invites: [] });
     expect(documents.HEALTH).toHaveLength(1);
     // Home, in their own vault; not the "you were removed" notice.
-    expect(await screen.findByRole("heading", { name: "Your family" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Bob Member's Family" })).toBeInTheDocument();
     expect(screen.queryByText(/no longer part of that family/i)).not.toBeInTheDocument();
   });
 

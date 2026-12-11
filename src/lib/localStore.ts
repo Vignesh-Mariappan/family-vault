@@ -36,4 +36,6 @@ export const STORAGE_KEYS = {
   scannerEnhance: "scannerEnhance",
   scannerOutputFormat: "scannerOutputFormat",
   scannerLastCategory: "scannerLastCategory",
+  scannerDestination: "scannerDestination",
+  welcomePending: "welcomePending",
 } as const;

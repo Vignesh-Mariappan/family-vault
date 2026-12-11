@@ -18,6 +18,7 @@ import type { StoredDocument, UserDoc } from "@/types";
 import { DocumentGridView, DocumentListView, DocumentTableView, type DocumentViewProps } from "./DocumentViews";
 import { documentSize, readDocumentViewMode, saveDocumentViewMode, type DocumentViewMode } from "./documentView";
 import { EditDocumentDrawer } from "./EditDocumentDrawer";
+import { MoveToHouseholdDialog } from "./MoveToHouseholdDialog";
 import { UploadDrawer } from "./UploadDrawer";
 import { useDocumentMutations } from "./useDocumentMutations";
 import { ViewModeToggle } from "./ViewModeToggle";
@@ -42,7 +43,7 @@ interface CategoryDocumentsPageProps {
 const byTitle = (a: StoredDocument, b: StoredDocument) => (a.title || "").localeCompare(b.title || "");
 
 export default function CategoryDocumentsPage({ category, title, emptyStateLabel }: CategoryDocumentsPageProps) {
-  const { owner, name: userDisplayName, canModify: mayModify } = useRouteVault();
+  const { owner, name: userDisplayName, canModify: mayModify, isHousehold } = useRouteVault();
   // Only this category's list: changes elsewhere in the record (passwords,
   // other categories, nickname) don't re-render the page.
   const { docs, loading: docsLoading } = useDocSelector(
@@ -112,6 +113,11 @@ export default function CategoryDocumentsPage({ category, title, emptyStateLabel
     },
     [canModify, editingDoc, edit]
   );
+  // Only from your own vault into the Household.
+  const [moveTarget, setMoveTarget] = useState<StoredDocument | null>(null);
+  const canMove = canModify && !isHousehold;
+  const openMove = useCallback((document: StoredDocument) => setMoveTarget(document), []);
+  const closeMove = useCallback(() => setMoveTarget(null), []);
   const closeUpload = useCallback(() => setUploadOpen(false), []);
   const closeEdit = useCallback(() => setEditOpen(false), []);
 
@@ -152,6 +158,8 @@ export default function CategoryDocumentsPage({ category, title, emptyStateLabel
         />
       )}
 
+      {canMove && <MoveToHouseholdDialog document={moveTarget} category={category} categoryLabel={emptyStateLabel ?? title} onClose={closeMove} />}
+
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <SearchInput value={search} onChange={setSearch} placeholder="Search by name" />
@@ -161,7 +169,14 @@ export default function CategoryDocumentsPage({ category, title, emptyStateLabel
 
       {paginatedData.length > 0 ? (
         <TooltipProvider>
-          <View documents={paginatedData} onEdit={openEditor} onDelete={handleDelete} activeEditId={activeEditId} canModify={canModify} />
+          <View
+            documents={paginatedData}
+            onEdit={openEditor}
+            onDelete={handleDelete}
+            activeEditId={activeEditId}
+            canModify={canModify}
+            onMove={canMove ? openMove : undefined}
+          />
           {pageCount > 1 && (
             <nav aria-label="Pages" className="mx-auto flex items-center gap-1 rounded-full border bg-surface p-1 backdrop-blur">
               <Button

@@ -6,11 +6,13 @@ import {
   Crop,
   FileImage,
   FileText,
+  House,
   ImagePlus,
   Loader2,
   RotateCw,
   Save,
   Trash2,
+  User,
   X,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -33,6 +35,7 @@ import { effectiveQuad, MAX_SCAN_PAGES, prefetchPages, type ScanOutputFormat, ty
 import type { Quad } from "./lib/geometry";
 import type { CustomCategory } from "@/types";
 import { readLocal, STORAGE_KEYS, writeLocal } from "@/lib/localStore";
+import { cn } from "@/lib/utils";
 
 export type CategoryChoice =
   | { kind: "existing"; key: string }
@@ -58,6 +61,9 @@ export interface SaveCallbacks {
   onCategoryCreated: (categoryKey: string) => void;
 }
 
+/** Where a scan is saved: the signed-in user's own vault or the family's Household. */
+export type ScanDestination = "me" | "household";
+
 const NEW_CATEGORY = "__new__";
 export const DOCUMENT_TITLE_MAX_LENGTH = 100;
 
@@ -65,6 +71,11 @@ const PREF_REMOVE_BACKGROUND = STORAGE_KEYS.scannerRemoveBackground;
 const PREF_ENHANCE = STORAGE_KEYS.scannerEnhance;
 const PREF_FORMAT = STORAGE_KEYS.scannerOutputFormat;
 const PREF_CATEGORY = STORAGE_KEYS.scannerLastCategory;
+
+const DESTINATIONS = [
+  { value: "me", label: "My vault", Icon: User },
+  { value: "household", label: "Household", Icon: House },
+] as const;
 
 const readPref = readLocal;
 const writePref = writeLocal;
@@ -75,6 +86,8 @@ export function DocumentScanner({
   onPagesChange,
   addingPages,
   customCategories,
+  destination,
+  onDestinationChange,
   onTakePhoto,
   onChooseFromGallery,
   onSave,
@@ -85,7 +98,11 @@ export function DocumentScanner({
   onPagesChange: (update: (pages: ScanPage[]) => ScanPage[]) => void;
   /** Photos are still being read. */
   addingPages: boolean;
+  /** The chosen destination's custom categories. */
   customCategories: CustomCategory[];
+  /** Null when there is no family yet (no Household to save to). */
+  destination: ScanDestination | null;
+  onDestinationChange: (destination: ScanDestination) => void;
   onTakePhoto: () => void;
   onChooseFromGallery: () => void;
   onSave: (request: ScanSaveRequest, callbacks: SaveCallbacks) => Promise<void>;
@@ -356,6 +373,34 @@ export function DocumentScanner({
               {touched && titleError && <p className="text-xs text-destructive" role="alert">{titleError}</p>}
             </div>
 
+            {destination && (
+              <div className="space-y-1">
+                <p id="scan-destination" className="text-sm font-medium">Save to</p>
+                <div role="radiogroup" aria-labelledby="scan-destination" className="grid grid-cols-2 gap-1 rounded-full border p-1">
+                  {DESTINATIONS.map(({ value, label, Icon }) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={destination === value}
+                      disabled={saving}
+                      onClick={() => onDestinationChange(value)}
+                      className={cn(
+                        "flex h-9 cursor-pointer items-center justify-center gap-2 rounded-full text-sm font-medium transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed",
+                        destination === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {destination === "household" && (
+                  <p className="text-xs text-muted-foreground">Everyone in the family can see, change and delete it.</p>
+                )}
+              </div>
+            )}
+
             <div className="space-y-1">
               <label htmlFor="scan-category" className="text-sm font-medium">Category</label>
               <select
@@ -371,7 +416,7 @@ export function DocumentScanner({
                   ))}
                 </optgroup>
                 {customOptions.length > 0 && (
-                  <optgroup label="Your categories">
+                  <optgroup label={destination === "household" ? "Household categories" : "Your categories"}>
                     {customOptions.map((o) => (
                       <option key={o.key} value={o.key}>{o.label}</option>
                     ))}

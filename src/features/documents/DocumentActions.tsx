@@ -13,7 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { downloadDocumentAsZip, downloadFile } from "@/lib/download";
 import { formatBytes, pluralize } from "@/lib/format";
 import type { StoredDocument } from "@/types";
-import { CloudDownload, Download, Eye, Loader2, Pencil, Trash2 } from "lucide-react";
+import { CloudDownload, Download, Eye, House, Loader2, Pencil, Trash2 } from "lucide-react";
 import { memo, useState } from "react";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +26,8 @@ export interface DocumentActionHandlers {
   activeEditId: string | null;
   /** The signed-in user owns these documents: show Edit and Delete. */
   canModify: boolean;
+  /** Given only on the signed-in user's own vault: show Move to Household. */
+  onMove?: (document: StoredDocument) => void;
 }
 
 /**
@@ -39,6 +41,7 @@ export const DocumentActions = memo(function DocumentActions({
   onDelete,
   activeEditId,
   canModify,
+  onMove,
 }: { document: StoredDocument } & DocumentActionHandlers) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const files = document.files ?? [];
@@ -129,6 +132,21 @@ export const DocumentActions = memo(function DocumentActions({
           </p>
         </TooltipContent>
       </Tooltip>}
+
+      {canModify && onMove && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span tabIndex={editBlocked ? 0 : -1}>
+              <Button variant="ghost" className={ACTION} size="icon" aria-label="Move to Household" disabled={editBlocked} onClick={() => onMove(document)}>
+                <House className="h-4 w-4" />
+              </Button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>
+            <p>{editBlocked ? "Another document is being updated" : "Move to Household"}</p>
+          </TooltipContent>
+        </Tooltip>
+      )}
 
       <Tooltip>
         <TooltipTrigger asChild>
