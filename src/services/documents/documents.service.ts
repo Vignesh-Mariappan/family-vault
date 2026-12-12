@@ -7,6 +7,7 @@
 import { arrayUnion, getDoc, runTransaction, updateDoc } from "firebase/firestore";
 import { v4 as uuidv4 } from "uuid";
 import { db } from "@/lib/firebase";
+import { isInFolder, storagePath } from "@/lib/storedFile";
 import { vaultStorageRoot, type VaultOwner } from "@/lib/vault";
 import type { StoredDocument, StoredFile } from "@/types";
 import { ensureVault, vaultRef } from "../vault";
@@ -66,12 +67,27 @@ const uploadDocumentNow = async (
   }
 };
 
+/**
+ * The Storage paths of `files` that are inside this vault's own folder. Only
+ * those are ever deleted: a record (the Household's is written by every
+ * member) could name a file elsewhere, e.g. in someone's personal folder, and
+ * deleting it would destroy a file the record never owned.
+ */
+export const ownFiles = (owner: VaultOwner, files: Pick<StoredFile, "path" | "url">[]): string[] => {
+  const root = vaultStorageRoot(owner);
+  return files.map(storagePath).filter((path) => {
+    if (isInFolder(path, root)) return true;
+    if (path) console.warn("Not deleting a file outside this vault's folder.");
+    return false;
+  });
+};
+
 // ---------------------------------------------------------------- edit ---
 
 export interface DocumentEdit {
   title: string;
-  /** URLs of existing files to remove. Kept + new files must be at least one. */
-  removeUrls: string[];
+  /** Storage paths (`storagePath(file)`) of existing files to remove. Kept + new files must be at least one. */
+  removePaths: string[];
   /** Files to add. */
   newFiles: File[];
 }
@@ -115,7 +131,7 @@ const updateDocumentNow = async (
   userId: VaultOwner,
   category: string,
   documentId: string,
-  { title: rawTitle, removeUrls, newFiles }: DocumentEdit,
+  { title: rawTitle, removePaths, newFiles }: DocumentEdit,
   { compress = false, onProgress }: UploadOptions
 ): Promise<UpdateResult> => {
   const title = rawTitle.trim();
@@ -132,7 +148,7 @@ const updateDocumentNow = async (
   // A document must never end up empty. New files either all upload or the
   // whole edit is abandoned, so they count towards the total up front.
   const keptFiles = (current: StoredDocument) => {
-    const kept = (current.files ?? []).filter((f) => !removeUrls.includes(f.url));
+    const kept = (current.files ?? []).filter((f) => !removePaths.includes(storagePath(f)));
     if (kept.length + newFiles.length === 0) throw new Error(EMPTY_DOCUMENT_MESSAGE);
     return kept;
   };
@@ -182,7 +198,7 @@ const updateDocumentNow = async (
       tx.update(userRef, {
         [`documents.${category}`]: list.map((d, i) => (i === index ? updated : d)),
       });
-      return (current.files ?? []).filter((f) => removeUrls.includes(f.url));
+      return (current.files ?? []).filter((f) => removePaths.includes(storagePath(f)));
     });
   } catch (error) {
     await cleanUpOrphans(uploadedPaths);
@@ -190,7 +206,7 @@ const updateDocumentNow = async (
   }
 
   // Saved. Deleting the removed files can't undo that; failures are retried.
-  const failed = removed.length ? await deletePaths(removed.map((f) => f.url)) : [];
+  const failed = removed.length ? await deletePaths(ownFiles(userId, removed)) : [];
   queueForCleanup(failed);
   return { bytesSaved, cleanupPending: failed.length > 0 };
 };
@@ -214,5 +230,5 @@ export const deleteDocument = async (userId: VaultOwner, category: string, docum
     tx.update(userRef, { [`documents.${category}`]: list.filter((d) => d.id !== documentId) });
     return target.files ?? [];
   });
-  await cleanUpOrphans(removed.map((f) => f.url).filter(Boolean));
+  await cleanUpOrphans(ownFiles(userId, removed));
 };

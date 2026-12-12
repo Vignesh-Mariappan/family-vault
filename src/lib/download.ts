@@ -2,7 +2,7 @@ import { toast } from "sonner";
 import { fetchStoredFileBlob } from "@/lib/fileFetch";
 import type { StoredDocument, StoredFile } from "@/types";
 
-const fetchBlob = (file: Pick<StoredFile, "url">) => fetchStoredFileBlob(file);
+const fetchBlob = (file: Pick<StoredFile, "path" | "url">) => fetchStoredFileBlob(file);
 
 const saveBlob = (blob: Blob, filename: string) => {
   const url = URL.createObjectURL(blob);
@@ -31,7 +31,7 @@ export const downloadDocumentAsZip = async (document: Pick<StoredDocument, "titl
   }
 };
 
-export const downloadFile = async (file: Pick<StoredFile, "name" | "url">) => {
+export const downloadFile = async (file: Pick<StoredFile, "name" | "path" | "url">) => {
   try {
     saveBlob(await fetchBlob(file), file.name);
   } catch (error) {

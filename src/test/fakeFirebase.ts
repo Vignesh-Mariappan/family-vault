@@ -271,32 +271,40 @@ export const db = {
 
 // ------------------------------------------------------------- storage ---
 
-const URL_PREFIX = "https://fake.storage/";
-const objects = new Map<string, { size: number; type: string }>();
+/** Download URLs in the real format (https://firebasestorage.googleapis.com/v0/b/<bucket>/o/<path>?alt=media&token=…). */
+const URL_PREFIX = "https://firebasestorage.googleapis.com/v0/b/fake-bucket/o/";
+/**
+ * Stored objects. `token` is the download token, as Firebase keeps one per
+ * object (it makes one on upload and on any allowed read of an object with
+ * none); a download URL works only with the current one.
+ */
+const objects = new Map<string, { size: number; type: string; token?: string }>();
 
 export const storageControl = {
   /** Return true to make the upload of this path fail. */
   failUpload: (_path: string) => false,
   /** Return true to make deleting this path fail (as if offline). */
   failDelete: (_path: string) => false,
-  /**
-   * How a `fetch` of this download URL fails: an HTTP status (403 = a revoked
-   * token), "network" (the request never completes), or null to succeed.
-   */
+  /** How a `fetch` of this download URL fails: an HTTP status, "network" (never completes), or null for the real answer. */
   failFetch: (_url: string): number | "network" | null => null,
   /** Return a Storage error code to make an SDK read (getBlob) of this path fail. */
   failRead: (_path: string): string | null => null,
   /** Paths read through the SDK (getBlob), in order. */
   sdkReads: [] as string[],
+  /** Paths whose download URL was asked for (getDownloadURL). The app must never do this. */
+  downloadUrlRequests: [] as string[],
   objects,
 };
 
 type StorageRef = { fullPath: string };
 
+const pathOf = (url: string) => decodeURIComponent(url.slice(URL_PREFIX.length).split("?")[0]);
+const newToken = () => crypto.randomUUID();
+
 export const storage = {
   getStorage: () => ({ type: "storage" }),
   ref: (_storage: unknown, pathOrUrl: string): StorageRef => ({
-    fullPath: pathOrUrl.startsWith(URL_PREFIX) ? decodeURIComponent(pathOrUrl.slice(URL_PREFIX.length)) : pathOrUrl,
+    fullPath: pathOrUrl.startsWith(URL_PREFIX) ? pathOf(pathOrUrl) : pathOrUrl,
   }),
   uploadBytesResumable: (ref: StorageRef, file: Blob) => ({
     on: (_event: string, progress: (s: any) => void, error: (e: unknown) => void, complete: () => void) => {
@@ -306,13 +314,19 @@ export const storage = {
           error(Object.assign(new Error("upload failed"), { code: "storage/unknown" }));
           return;
         }
-        objects.set(ref.fullPath, { size: file.size, type: file.type });
+        objects.set(ref.fullPath, { size: file.size, type: file.type, token: newToken() });
         progress({ bytesTransferred: file.size, totalBytes: file.size });
         complete();
       }, 0);
     },
   }),
-  getDownloadURL: async (ref: StorageRef) => `${URL_PREFIX}${encodeURIComponent(ref.fullPath)}`,
+  getDownloadURL: async (ref: StorageRef) => {
+    storageControl.downloadUrlRequests.push(ref.fullPath);
+    const object = objects.get(ref.fullPath);
+    if (!object) throw Object.assign(new Error("not found"), { code: "storage/object-not-found" });
+    object.token ??= newToken();
+    return fakeUrl(ref.fullPath, object.token);
+  },
   /** An SDK read, which goes through the security rules (not the URL's token). */
   getBlob: async (ref: StorageRef) => {
     storageControl.sdkReads.push(ref.fullPath);
@@ -320,6 +334,7 @@ export const storage = {
     if (code) throw Object.assign(new Error(code), { code });
     const object = objects.get(ref.fullPath);
     if (!object) throw Object.assign(new Error("not found"), { code: "storage/object-not-found" });
+    object.token ??= newToken();
     return new Blob([new Uint8Array(object.size)], { type: object.type });
   },
   deleteObject: async (ref: StorageRef) => {
@@ -329,16 +344,22 @@ export const storage = {
   },
 };
 
-export const fakeUrl = (path: string) => `${URL_PREFIX}${encodeURIComponent(path)}`;
+/** A download URL in the real format, as old records saved them. */
+export const fakeUrl = (path: string, token = "legacy-token") => `${URL_PREFIX}${encodeURIComponent(path)}?alt=media&token=${token}`;
 
-/** `fetch` of a download URL: the object's bytes (zeros of its size), or 404 once it's deleted. */
+/**
+ * `fetch` of a download URL, as Firebase answers it: the object's bytes (zeros
+ * of its size) if the token is the object's current one, 403 for any other
+ * token, 404 once it's deleted. No sign-in, no rules: that's the problem with them.
+ */
 export const fakeStorageFetch = (url: string): Response | null => {
   if (!url.startsWith(URL_PREFIX)) return null;
   const failure = storageControl.failFetch(url);
   if (failure === "network") throw new TypeError("Load failed");
   if (failure) return new Response("Denied", { status: failure });
-  const object = objects.get(decodeURIComponent(url.slice(URL_PREFIX.length)));
+  const object = objects.get(pathOf(url));
   if (!object) return new Response("Not Found", { status: 404 });
+  if (!object.token || new URL(url).searchParams.get("token") !== object.token) return new Response("Forbidden", { status: 403 });
   return new Response(new Uint8Array(object.size), { status: 200, headers: { "content-type": object.type } });
 };
 
@@ -430,6 +451,7 @@ export const resetFakeFirebase = () => {
   storageControl.failFetch = () => null;
   storageControl.failRead = () => null;
   storageControl.sdkReads = [];
+  storageControl.downloadUrlRequests = [];
   authListeners.clear();
   authState.currentUser = null;
   authState.popupUser = null;

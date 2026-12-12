@@ -1,4 +1,4 @@
-import { getDownloadURL, ref, uploadBytesResumable, type StorageReference } from "firebase/storage";
+import { ref, uploadBytesResumable, type StorageReference } from "firebase/storage";
 import { storage } from "@/lib/firebaseStorage";
 import { compressFile } from "@/services/compression/compressFile";
 import type { StoredFile } from "@/types";
@@ -153,13 +153,14 @@ export const uploadFiles = async (
     await uploadWithProgress(fileRef, file, (bytesTransferred, totalBytes) =>
       report(i, { bytesTransferred, totalBytes })
     );
-    const url = await getDownloadURL(fileRef);
+    // No getDownloadURL: a download URL carries a token that bypasses the
+    // security rules. The path is saved, and files are read through the SDK.
     report(i, { status: "done", bytesTransferred: file.size });
 
     bytesSaved += original.size - file.size;
     results[i] = {
       name,
-      url,
+      path,
       type: file.type,
       size: file.size,
       ...(compressed && { originalSize: original.size }),

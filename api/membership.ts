@@ -23,11 +23,12 @@
  * concurrent changes can't slip between the check and the write.
  *
  * After a remove or a leave, every file of everyone who was in the family,
- * and of the family's Household, gets a new download token, and the saved links are rewritten
- * (revokeFileLinks). Download URLs carry their token and bypass security
- * rules, so without this whoever left could keep opening any file whose link
- * they had seen, and the family could keep opening theirs. Whoever left can
- * no longer read the family's records, so they never learn the new links.
+ * and of the family's Household, gets a new download token that nobody is
+ * given (revokeFileLinks). Download URLs carry their token and bypass
+ * security rules, so without this whoever left could keep opening any file
+ * whose link they had seen or made, and the family could keep opening
+ * theirs. The app itself never uses download URLs: records hold Storage
+ * paths, read through the SDK under the rules.
  *
  * Self-contained on purpose: the package is ESM, and a relative import in a
  * function file can fail to resolve at runtime (see api/firebase-auth.ts).
@@ -71,6 +72,8 @@ export interface MembershipDeps {
   sendMail: (message: MailMessage, env: MembershipEnv) => Promise<void>;
   /** Replaces a Storage object's download token(s) with `token`. Resolves false if the object no longer exists. */
   setDownloadToken: (path: string, token: string, env: MembershipEnv) => Promise<boolean>;
+  /** Paths of every Storage object under `prefix`. */
+  listFiles: (prefix: string, env: MembershipEnv) => Promise<string[]>;
   newToken: () => string;
   /** Deletes every Storage object under `prefix`. */
   deleteFiles: (prefix: string, env: MembershipEnv) => Promise<void>;
@@ -236,100 +239,46 @@ export async function finishVaultDeletion(tx: Tx, callerUid: string, familyId: s
 
 // -------------------------------------------------------- file links ---
 
-const STORAGE_HOST = "firebasestorage.googleapis.com";
-
-/** "documents/uid/..." from a Firebase download URL of `bucket`, or null for anything else. */
-export function storagePathFromUrl(url: string, bucket: string): string | null {
-  try {
-    const u = new URL(url);
-    const match = /^\/v0\/b\/([^/]+)\/o\/([^/]+)$/.exec(u.pathname);
-    if (u.hostname !== STORAGE_HOST || !match || decodeURIComponent(match[1]) !== bucket) return null;
-    return decodeURIComponent(match[2]);
-  } catch {
-    return null;
-  }
-}
-
-export const downloadUrl = (bucket: string, path: string, token: string) =>
-  `https://${STORAGE_HOST}/v0/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
-
-type StoredFile = { url?: unknown } & Data;
-type StoredDocument = { files?: StoredFile[] } & Data;
-type Documents = Record<string, StoredDocument[] | undefined>;
-
-/** Every file URL in a user's documents. */
-export const fileUrls = (documents: unknown): string[] =>
-  Object.values((documents ?? {}) as Documents).flatMap((docs) =>
-    (Array.isArray(docs) ? docs : []).flatMap((d) => (Array.isArray(d?.files) ? d.files : []).map((f) => f?.url).filter((u): u is string => typeof u === "string"))
-  );
-
-/** The same documents with replaced URLs (others untouched); null when nothing changed. */
-export function rewriteUrls(documents: unknown, replacements: Map<string, string>): Documents | null {
-  let changed = false;
-  const out: Documents = {};
-  for (const [key, docs] of Object.entries((documents ?? {}) as Documents)) {
-    out[key] = !Array.isArray(docs)
-      ? docs
-      : docs.map((d) =>
-          !Array.isArray(d?.files)
-            ? d
-            : {
-                ...d,
-                files: d.files.map((f) => {
-                  const next = typeof f?.url === "string" ? replacements.get(f.url) : undefined;
-                  if (!next) return f;
-                  changed = true;
-                  return { ...f, url: next };
-                }),
-              }
-        );
-  }
-  return changed ? out : null;
-}
-
-/** A vault whose links can be renewed: its record and its own Storage folder. */
-export interface LinkVault {
-  path: string;
-  /** With a trailing slash: only files under it are touched. */
-  folder: string;
-}
-
-/** Every vault of a family as it was: each member's, and the Household's. */
-export const familyVaults = (familyId: string, uids: string[]): LinkVault[] => [
-  ...uids.map((uid) => ({ path: `users/${uid}`, folder: `documents/${uid}/` })),
-  { path: `households/${familyId}`, folder: `household/${familyId}/` },
+/** Every Storage folder of a family as it was (with trailing slashes): each member's, and the Household's. */
+export const familyFolders = (familyId: string, uids: string[]): string[] => [
+  ...uids.map((uid) => `documents/${uid}/`),
+  `household/${familyId}/`,
 ];
 
-/**
- * New download tokens for every file of these vaults, then their saved URLs
- * rewritten (one transaction per vault, so a concurrent edit isn't lost). Only
- * files in the vault's own folder of the configured bucket are touched.
- * Returns whether every link was revoked.
- */
-export async function revokeFileLinks(vaults: LinkVault[], env: MembershipEnv, deps: MembershipDeps): Promise<boolean> {
-  const bucket = env.VITE_FIREBASE_STORAGE_BUCKET?.trim();
-  if (!bucket) return false;
-  let complete = true;
+/** Objects whose tokens are replaced at the same time. */
+const TOKEN_CONCURRENCY = 8;
 
-  for (const vault of vaults) {
+/**
+ * Every object in these folders gets a new download token that nobody is
+ * given: download URLs made before (from an old record, or by anyone who was
+ * allowed to read the file) stop working. Firebase keeps at least one token
+ * per object, so tokens are replaced, not deleted. Records aren't touched:
+ * they hold Storage paths, and the app reads files only through the SDK,
+ * under the security rules. Every object is covered, including files no
+ * record lists. Returns whether every object was done.
+ */
+export async function revokeFileLinks(folders: string[], env: MembershipEnv, deps: MembershipDeps): Promise<boolean> {
+  if (!env.VITE_FIREBASE_STORAGE_BUCKET?.trim()) return false;
+  let complete = true;
+  for (const folder of folders) {
     try {
-      const replacements = new Map<string, string>();
-      const urls = await deps.transaction(env, async (tx) => fileUrls((await tx.get(vault.path))?.documents));
-      for (const url of new Set(urls)) {
-        const path = storagePathFromUrl(url, bucket);
-        if (!path || !path.startsWith(vault.folder)) continue;
-        const token = deps.newToken();
-        if (await deps.setDownloadToken(path, token, env)) replacements.set(url, downloadUrl(bucket, path, token));
-      }
-      if (!replacements.size) continue;
-      await deps.transaction(env, async (tx) => {
-        const record = await tx.get(vault.path);
-        const documents = record && rewriteUrls(record.documents, replacements);
-        if (documents) tx.update(vault.path, { documents });
-      });
+      const paths = await deps.listFiles(folder, env);
+      let next = 0;
+      const lane = async () => {
+        while (next < paths.length) {
+          const path = paths[next++];
+          try {
+            await deps.setDownloadToken(path, deps.newToken(), env); // false: deleted meanwhile, nothing to revoke
+          } catch (error) {
+            complete = false;
+            console.error(`membership: replacing a download token under ${folder} failed`, error);
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(TOKEN_CONCURRENCY, paths.length) }, lane));
     } catch (error) {
       complete = false;
-      console.error(`membership: revoking file links of ${vault.path} failed`, error);
+      console.error(`membership: listing ${folder} failed`, error);
     }
   }
   return complete;
@@ -442,7 +391,7 @@ export async function handleMembership(request: Request, env: MembershipEnv, dep
       case "leave": {
         const result = await deps.transaction(env, (tx) => planLeave(tx, callerUid, deps.newFamilyId()));
         if (!result.ok) return json(result.status, { error: result.error });
-        return json(200, { left: true, linksRevoked: await revokeFileLinks(familyVaults(result.familyId, result.formerMembers), env, deps) });
+        return json(200, { left: true, linksRevoked: await revokeFileLinks(familyFolders(result.familyId, result.formerMembers), env, deps) });
       }
       case "delete-vault":
         return await deleteVault(callerUid, env, deps);
@@ -458,7 +407,7 @@ async function remove(callerUid: string, targetUid: string, env: MembershipEnv, 
   if (!result.ok) return json(result.status, { error: result.error });
 
   // The removal stands even if revoking links or the email fails.
-  const linksRevoked = await revokeFileLinks(familyVaults(result.familyId, result.formerMembers), env, deps);
+  const linksRevoked = await revokeFileLinks(familyFolders(result.familyId, result.formerMembers), env, deps);
 
   let emailed = false;
   const link = appUrl(env);
@@ -570,6 +519,12 @@ const defaultDeps: MembershipDeps = {
   async setDownloadToken(path, token, env) {
     const { getStorage } = await import("firebase-admin/storage");
     return replaceDownloadToken(getStorage(await getAdminApp(env)).bucket(env.VITE_FIREBASE_STORAGE_BUCKET).file(path), token);
+  },
+
+  async listFiles(prefix, env) {
+    const { getStorage } = await import("firebase-admin/storage");
+    const [files] = await getStorage(await getAdminApp(env)).bucket(env.VITE_FIREBASE_STORAGE_BUCKET).getFiles({ prefix });
+    return files.map((file) => file.name);
   },
 
   async deleteFiles(prefix, env) {

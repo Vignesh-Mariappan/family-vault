@@ -57,7 +57,10 @@ What was done in the refactor, what is still wrong, and what to do next, ordered
 3. ~~Rules not in the repo.~~ **Done:** `firestore.rules` and `storage.rules` are in the repo, with emulator tests in `rules-tests/` (`npm run test:rules`). The live rules turned out to be fully open (`allow read, write: if true`); publish the repo's rules (README → Security rules).
 4. ~~Invite claiming is unchecked.~~ **Done in the rules:** a join must add exactly `auth.uid` and remove exactly the verified `auth.token.email`, only for a user with no profile yet. Still open: if two families invite the same address, the first match wins.
 5. ~~Every member sees the invite form.~~ **Done:** Admin only, in the UI and the rules.
-6. ~~Storage rules missing.~~ **Done:** `documents/{owner}/**` is readable by the owner's family and writable only by the owner. Download URLs with tokens still bypass rules: switch file reads to the SDK before relying on removal to cut off access.
+6. ~~Storage rules missing.~~ **Done:** `documents/{owner}/**` is readable by the owner's family and writable only by the owner.
+   ~~Download URLs with tokens bypass rules.~~ **Done (Phase 1):** records keep each file's Storage `path`; the app never calls `getDownloadURL` and reads only with `getBlob` under the rules; rules allow `get`, not `list`. Remove/leave gives every object in the family's folders a new, unpublished token. Deletes are confined to the vault's own folder. `scripts/migrate-storage-paths.ts` rotates every existing token and moves old records from `url` to `path` (README → "Securing file links").
+   **Limits, stated plainly:** Firebase keeps ≥ 1 token per object and mints one on any allowed read, so a current family member can still make a working link with DevTools (it dies at the next remove/leave). Project owners can open every file in the console, and Google holds the at-rest keys.
+7. **Next: end-to-end encrypted files (Phase 2).** The only fix for the project owner (and a bucket leak) seeing files: per-user ECDH P-256 key pairs (private key wrapped by the password-vault key, one passphrase for both), a key per vault (the Household's wrapped to each member's public key, rotated on removal), a random key per file, chunked AES-GCM (index + last-chunk flag + file id as AAD), titles and file names encrypted too, key fingerprints pinned and comparable in person. Costs: a lost passphrase and recovery key lose the documents; joining needs an existing member online to grant the key. Decide first whether members keep seeing each other's personal documents.
 
 ## 3. Correctness and UX debt
 
@@ -70,7 +73,7 @@ What was done in the refactor, what is still wrong, and what to do next, ordered
 
 ## 4. Next steps, in order
 
-1. Security: close the migration window and remove legacy crypto (item 1); item 6 (tokened download URLs).
+1. Security: run the file-link migration on production (README); close the migration window and remove legacy crypto (item 1); then E2EE files (item 7).
 2. CI: GitHub Actions running `npm ci && npm run check && npm run build` on every PR.
 3. Documents → subcollection migration (with a one-off migration script and dual-read period).
 4. Catch-all route, listener retry, scanner tests.

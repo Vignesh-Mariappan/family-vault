@@ -93,13 +93,41 @@ These run in the Vercel Function `api/membership.ts` with the Firebase Admin SDK
 2. Vercel → Project → Settings → Environment Variables: `FIREBASE_SERVICE_ACCOUNT` = the whole JSON, Production and Preview, **Sensitive**. Redeploy.
 3. Delete the downloaded file. It is a master key to the project: never commit or share it. If it leaks, delete it in Google Cloud Console → IAM → Service Accounts → Keys.
 
-**Old file links are switched off.** A file's download link works for anyone who has it, whatever the security rules say. So when someone is removed or leaves, the server gives every file of everyone who was in that family a new link and saves the new links. The links the person who left had seen stop working, and the family keeps going with the new ones without noticing. (This needs `VITE_FIREBASE_STORAGE_BUCKET`, which the app already has, to be available to functions; Vercel shares project variables with functions by default.) If it can't finish, the Admin sees a warning.
+**Files are read only through the security rules.** A Firebase *download URL* (`…?alt=media&token=…`) opens a file for anyone who has it, with no sign-in and no rules. So the app never makes, saves or shows one: each record keeps the file's Storage **path**, and files are read with the Storage SDK, signed in, which checks `storage.rules` on every read. Removing a member cuts off their access at once.
+
+**Old file links are switched off.** Firebase still keeps a token on every file (it makes one on upload, and again when an allowed user reads a file that has none), and anyone allowed to read a file could still make a link to it with their browser's developer tools. So when someone is removed or leaves, the server gives every file of everyone who was in that family, and of the Household, a new token that nobody is given (every file in those folders, not only those in records). Any link made before stops working; the app doesn't notice, because it never uses links. (This needs `VITE_FIREBASE_STORAGE_BUCKET`, which the app already has, to be available to functions; Vercel shares project variables with functions by default.) If it can't finish, the Admin sees a warning.
 
 **Check old links are revoked (once, on production).** The Firebase emulator can't show this (it keeps old tokens), so check it on the real project:
-1. As a test member, open one of the family's files and copy its address from the browser's address bar.
+1. Firebase console → Storage → open a file in a test member's folder (`documents/<their uid>/…`) → in the panel, click the file's name (or **Access token** → copy link). Copy the address it opens.
 2. As the Admin, remove that test member.
 3. Paste the copied address into a private window. ✅ It now shows an error instead of the file.
 4. As the Admin, open the same file in the app. ✅ It still opens.
+
+## Securing file links: one-time migration
+
+Records saved before this version hold download URLs, and links to every file may already be out there (old records, chats, browser history). After deploying this version:
+
+1. **Check a preview first.** Files are now read only with the Storage SDK, which needs the bucket's CORS setting (before, it was just a fallback, so a missing setting went unnoticed). Open a document in a Vercel **preview** deployment. If it says "Check your connection", apply the repo's `cors.json` once (Google Cloud Shell has `gsutil`): `gsutil cors set cors.json gs://<VITE_FIREBASE_STORAGE_BUCKET>`, wait a minute, and try again. Only then promote to production.
+2. **Deploy**, then ask everyone to open the app and tap **Reload** (the installed app shows it when an update is waiting), or close and reopen it.
+3. **Get a service-account key**: Firebase console → ⚙ Project settings → Service accounts → Generate new private key. Keep it out of the repository.
+4. **Copy one old link to test with**: as in step 1 of "Check old links are revoked" above.
+5. **Switch off every existing link** (safe to run at once: older app versions fall back to the SDK when a link fails):
+   ```sh
+   node scripts/migrate-storage-paths.ts --key ~/Downloads/key.json --bucket <VITE_FIREBASE_STORAGE_BUCKET> --step tokens          # dry run
+   node scripts/migrate-storage-paths.ts --key ~/Downloads/key.json --bucket <VITE_FIREBASE_STORAGE_BUCKET> --step tokens --apply
+   ```
+   ✅ The link from step 4 now shows an error. ✅ The file still opens in the app.
+6. **Take the URLs out of the records** once everyone runs the new version (older versions can't open a record without one):
+   ```sh
+   node scripts/migrate-storage-paths.ts --key ~/Downloads/key.json --bucket <VITE_FIREBASE_STORAGE_BUCKET> --step records          # dry run
+   node scripts/migrate-storage-paths.ts --key ~/Downloads/key.json --bucket <VITE_FIREBASE_STORAGE_BUCKET> --step records --apply
+   ```
+   It reports any URL that isn't one of your bucket's download URLs and leaves it alone.
+7. **Delete the key file**, and the key itself in Google Cloud Console → IAM → Service Accounts → Keys (the deployed functions use their own).
+
+Both steps are idempotent: run them again if one fails, or if someone uploaded with an old version in between. Needs Node 22.18 or later (it runs the TypeScript file directly).
+
+**What this does not do:** your Firebase project's owners (you) can still open every file in the console, and Google holds the encryption keys at rest. Only end-to-end encryption changes that (PLAN.md).
 
 ## Install on your phone (PWA)
 

@@ -4,7 +4,8 @@
  * tests (src/test/setup.ts) and by demo mode.
  */
 import { handleHousehold, type HouseholdDeps, type HouseholdEnv } from "../../api/household";
-import { fakeUrl, runFakeTransaction, storageControl } from "./fakeFirebase";
+import { pathFromDownloadUrl } from "@/lib/storedFile";
+import { runFakeTransaction, storageControl } from "./fakeFirebase";
 
 export const householdApi = {
   requests: [] as { body: Record<string, unknown>; caller: string }[],
@@ -20,7 +21,6 @@ export const householdApi = {
 };
 
 const ENV: HouseholdEnv = { FIREBASE_SERVICE_ACCOUNT: "{}", VITE_FIREBASE_PROJECT_ID: "fake", VITE_FIREBASE_STORAGE_BUCKET: "fake-bucket" };
-const PREFIX = fakeUrl("");
 
 const deps: HouseholdDeps = {
   verifyIdToken: async (token) => {
@@ -28,12 +28,12 @@ const deps: HouseholdDeps = {
     return { uid: token.slice("fake-id-token:".length) };
   },
   transaction: (_env, work) => runFakeTransaction(work),
-  pathFromUrl: (url) => (url.startsWith(PREFIX) ? decodeURIComponent(url.slice(PREFIX.length)) : null),
+  pathFromUrl: (url) => pathFromDownloadUrl(url),
   copyFile: async (from, to) => {
     const object = storageControl.objects.get(from);
     if (!object || householdApi.failCopy(from)) throw new Error(`copy failed: ${from}`);
-    storageControl.objects.set(to, { ...object });
-    return fakeUrl(to);
+    // A new token nobody is given, as the real copyFile does.
+    storageControl.objects.set(to, { ...object, token: crypto.randomUUID() });
   },
   deleteFile: async (path) => void storageControl.objects.delete(path),
   now: () => new Date().toISOString(),

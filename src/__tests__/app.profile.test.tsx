@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "@/test/renderApp";
-import { BOB, seedFamily, seedHousehold } from "@/test/fixtures";
-import { authControl, authState, db, runFakeTransaction, storageControl } from "@/test/fakeFirebase";
+import { BOB, FAMILY_ID, seedFamily, seedHousehold } from "@/test/fixtures";
+import { authControl, authState, db, fakeUrl, runFakeTransaction, storageControl } from "@/test/fakeFirebase";
 import { inviteEmailApi } from "@/test/setup";
 import { membershipApi } from "@/test/fakeMembershipApi";
 import { planRemoval } from "../../api/membership";
@@ -199,6 +199,23 @@ describe("Removing a member", () => {
     await user.click(await screen.findByRole("button", { name: "Remove Bob Member" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
     expect(await screen.findByText(/some old file links couldn't be switched off/i)).toBeInTheDocument();
+  });
+
+  it("a link made before the removal stops working, for the removed member's files and the family's", async () => {
+    seedFamily();
+    // Links Bob could have made while in the family (or an old record saved), and one to Bob's file.
+    const links = ["documents/alice/PERSONAL/d1/d1.pdf", "documents/bob/HEALTH/b1/b1.pdf"].map((path) => {
+      storageControl.objects.get(path)!.token = "seen-by-bob";
+      return fakeUrl(path, "seen-by-bob");
+    });
+    for (const link of links) expect((await fetch(link)).status).toBe(200);
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Remove Bob Member" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(db.get("users/bob")?.familyId).not.toBe(FAMILY_ID));
+    for (const link of links) expect((await fetch(link)).status).toBe(403);
+    expect(screen.queryByText(/some old file links couldn't be switched off/i)).not.toBeInTheDocument();
   });
 
   it("shows the server's refusal and keeps the member", async () => {

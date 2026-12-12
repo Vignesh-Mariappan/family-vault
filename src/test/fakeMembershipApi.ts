@@ -38,8 +38,13 @@ const deps: MembershipDeps = {
   transaction: (_env, work) => runFakeTransaction(work),
   newFamilyId: () => `fam_${crypto.randomUUID().slice(0, 8)}`,
   sendMail: async () => {},
-  // Fake file URLs aren't Firebase download URLs, so there is nothing to rewrite.
-  setDownloadToken: async () => true,
+  setDownloadToken: async (path, token) => {
+    const object = storageControl.objects.get(path);
+    if (!object) return false;
+    object.token = token;
+    return true;
+  },
+  listFiles: async (prefix) => [...storageControl.objects.keys()].filter((path) => path.startsWith(prefix)),
   newToken: () => crypto.randomUUID(),
   deleteFiles: async (prefix) => {
     for (const path of [...storageControl.objects.keys()]) if (path.startsWith(prefix)) storageControl.objects.delete(path);

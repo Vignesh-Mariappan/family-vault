@@ -1,15 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildRemovalEmail,
-  downloadUrl,
   finishVaultDeletion,
   handleMembership,
   planLeave,
   planPromotion,
   planRemoval,
   planVaultDeletion,
-  rewriteUrls,
-  storagePathFromUrl,
   type MailMessage,
   type MembershipDeps,
   type MembershipEnv,
@@ -25,9 +22,8 @@ const ENV: MembershipEnv = {
   VITE_FIREBASE_STORAGE_BUCKET: "demo-proj.firebasestorage.app",
 };
 
-const BUCKET = "demo-proj.firebasestorage.app";
-/** A stored file as the app saves it: a download URL with its original token. */
-const file = (path: string, token = "old") => ({ name: path.split("/").pop(), url: downloadUrl(BUCKET, path, token), type: "application/pdf", size: 1 });
+/** A stored file as the app saves it: its Storage path (never a download URL). */
+const file = (path: string) => ({ name: path.split("/").pop(), path, type: "application/pdf", size: 1 });
 
 type Docs = Record<string, Record<string, unknown>>;
 const seed = (): Docs => ({
@@ -66,8 +62,8 @@ const makeDeps = (docs: Docs = seed()) => {
   /** Storage objects that exist, with their current download token. */
   const tokens = new Map<string, string>(
     Object.values(docs).flatMap((d) =>
-      Object.values((d.documents ?? {}) as Record<string, { files: { url: string }[] }[]>).flatMap((list) =>
-        list.flatMap((doc) => doc.files.map((f) => [storagePathFromUrl(f.url, BUCKET)!, "old"] as [string, string]))
+      Object.values((d.documents ?? {}) as Record<string, { files: { path: string }[] }[]>).flatMap((list) =>
+        list.flatMap((doc) => doc.files.map((f) => [f.path, "old"] as [string, string]))
       )
     )
   );
@@ -98,6 +94,7 @@ const makeDeps = (docs: Docs = seed()) => {
       tokens.set(path, token);
       return true;
     }),
+    listFiles: vi.fn(async (prefix: string) => [...tokens.keys()].filter((path) => path.startsWith(prefix))),
     deleteFiles: vi.fn(async (prefix: string) => {
       for (const path of [...tokens.keys()]) if (path.startsWith(prefix)) tokens.delete(path);
     }),
@@ -249,41 +246,49 @@ describe("removal email", () => {
 });
 
 describe("revoking old file links on removal", () => {
-  const urlsOf = (docs: Docs, uid: string) =>
-    Object.values(docs[`users/${uid}`].documents as Record<string, { files: { url: string }[] }[]>).flatMap((l) => l.flatMap((d) => d.files.map((f) => f.url)));
+  const FAMILY_FILES = [
+    "documents/maya/HOME/m1/deed.pdf",
+    "documents/maya/HOME/m1/map.jpg",
+    "documents/arjun/PERSONAL/d1/passport.pdf",
+    "household/raman/HOME/h1/boiler.pdf",
+  ];
 
-  it("gives every file of everyone who was in the family a new token, and saves the new links", async () => {
+  it("gives every file of everyone who was in the family, and of the Household, a new token nobody is given", async () => {
     const { deps, docs, tokens } = makeDeps();
-    await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
-    // The removed member's files (the family had their links) and the family's (the member had theirs).
-    for (const path of ["documents/maya/HOME/m1/deed.pdf", "documents/maya/HOME/m1/map.jpg", "documents/arjun/PERSONAL/d1/passport.pdf"])
-      expect(tokens.get(path)).toMatch(/^new\d+$/);
-    // The Household's too: the removed member had its links, and it stays with the family.
-    expect(tokens.get("household/raman/HOME/h1/boiler.pdf")).toMatch(/^new\d+$/);
-    for (const uid of ["maya", "arjun"]) {
-      for (const url of urlsOf(docs, uid)) {
-        const path = storagePathFromUrl(url, BUCKET)!;
-        expect(url).toBe(downloadUrl(BUCKET, path, tokens.get(path)!));
-        expect(url).not.toContain("token=old");
-      }
-    }
-    // Everything else about the documents is unchanged.
-    expect((docs["users/maya"].documents as { HOME: { title: string; files: { name: string }[] }[] }).HOME[0]).toMatchObject({
-      title: "Deed",
-      files: [{ name: "deed.pdf" }, { name: "map.jpg" }],
-    });
+    const before = structuredClone(docs);
+    const res = await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
+    expect((await res.json()).linksRevoked).toBe(true);
+    // The removed member's files (the family could have made links to them), the
+    // family's and the Household's (the member could have made links to those).
+    for (const path of FAMILY_FILES) expect(tokens.get(path)).toMatch(/^new\d+$/);
+    expect(new Set(FAMILY_FILES.map((p) => tokens.get(p))).size).toBe(FAMILY_FILES.length);
+    // Records hold paths, so none is rewritten and no new token is written anywhere.
+    expect(docs["users/maya"].documents).toEqual(before["users/maya"].documents);
+    expect(docs["households/raman"]).toEqual(before["households/raman"]);
+    expect(JSON.stringify(docs)).not.toMatch(/new\d+/);
   });
 
-  it("leaves other families alone", async () => {
-    const { deps, docs, tokens } = makeDeps();
+  it("covers files no record lists (an upload whose record was never saved)", async () => {
+    const { deps, tokens } = makeDeps();
+    tokens.set("documents/maya/HOME/orphan/left.pdf", "old");
+    tokens.set("household/raman/c_x/orphan/left.pdf", "old");
+    await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
+    expect(tokens.get("documents/maya/HOME/orphan/left.pdf")).not.toBe("old");
+    expect(tokens.get("household/raman/c_x/orphan/left.pdf")).not.toBe("old");
+  });
+
+  it("leaves other families alone, even with a similar folder name", async () => {
+    const { deps, tokens } = makeDeps();
+    tokens.set("household/raman2/HOME/x/y.pdf", "old");
+    tokens.set("documents/maya2/HOME/x/y.pdf", "old");
     await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
     expect(tokens.get("documents/zed/PERSONAL/z1/z.pdf")).toBe("old");
-    expect(urlsOf(docs, "zed")[0]).toContain("token=old");
     expect(tokens.get("household/other/HOME/o1/lease.pdf")).toBe("old");
-    expect(JSON.stringify(docs["households/other"])).toContain("token=old");
+    expect(tokens.get("household/raman2/HOME/x/y.pdf")).toBe("old");
+    expect(tokens.get("documents/maya2/HOME/x/y.pdf")).toBe("old");
   });
 
-  it("a Household link into someone's own folder is left alone (only the Household's folder counts)", async () => {
+  it("goes by folders, not records: a Household entry naming someone else's file doesn't reach it", async () => {
     const docs = seed();
     docs["households/raman"] = { documents: { HOME: [{ id: "x", title: "X", files: [file("documents/zed/PERSONAL/z1/z.pdf")] }] } };
     const { deps, tokens } = makeDeps(docs);
@@ -291,67 +296,52 @@ describe("revoking old file links on removal", () => {
     expect(tokens.get("documents/zed/PERSONAL/z1/z.pdf")).toBe("old");
   });
 
-  it("renews the Household's saved links, and a family without a Household is fine", async () => {
-    const { deps, docs, tokens } = makeDeps();
-    await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
-    const saved = JSON.stringify(docs["households/raman"]);
-    expect(saved).not.toContain("token=old");
-    expect(saved).toContain(`token=${tokens.get("household/raman/HOME/h1/boiler.pdf")}`);
-
-    const bare = seed();
-    delete bare["households/raman"];
-    const second = makeDeps(bare);
-    const res = await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, second.deps);
-    expect(await res.json()).toMatchObject({ linksRevoked: true });
-    expect(second.docs["households/raman"]).toBeUndefined();
-  });
-
-  it("never touches a file outside the user's own folder or bucket", async () => {
-    const docs = seed();
-    const foreign = [file("documents/zed/PERSONAL/z1/z.pdf"), { name: "x", url: "https://evil.example/v0/b/x/o/y?token=1" }, { name: "y", url: "not a url" }];
-    (docs["users/maya"].documents as { HOME: { files: unknown[] }[] }).HOME[0].files.push(...foreign);
-    const { deps, tokens } = makeDeps(docs);
-    await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
-    expect(tokens.get("documents/zed/PERSONAL/z1/z.pdf")).toBe("old");
-    expect(deps.setDownloadToken).not.toHaveBeenCalledWith("documents/zed/PERSONAL/z1/z.pdf", expect.anything(), expect.anything());
-  });
-
-  it("skips files that no longer exist, keeping their saved link", async () => {
-    const { deps, docs, tokens } = makeDeps();
-    tokens.delete("documents/maya/HOME/m1/map.jpg");
-    const res = await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
-    expect((await res.json()).linksRevoked).toBe(true);
-    expect(urlsOf(docs, "maya")[1]).toContain("token=old");
-    expect(urlsOf(docs, "maya")[0]).not.toContain("token=old");
-  });
-
-  it("keeps a document added while links were being revoked", async () => {
-    const { deps, docs } = makeDeps();
+  it("a file deleted between listing and revoking is fine", async () => {
+    const { deps, tokens } = makeDeps();
     const set = deps.setDownloadToken;
     deps.setDownloadToken = vi.fn(async (path, token, env) => {
-      const maya = docs["users/maya"].documents as Record<string, unknown[]>;
-      maya.PERSONAL ??= [{ id: "late", title: "Added meanwhile", files: [] }];
+      if (path.endsWith("map.jpg")) tokens.delete(path);
       return set(path, token, env);
     });
-    await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
-    expect((docs["users/maya"].documents as Record<string, unknown[]>).PERSONAL).toEqual([{ id: "late", title: "Added meanwhile", files: [] }]);
+    const res = await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
+    expect((await res.json()).linksRevoked).toBe(true);
   });
 
-  it("the removal stands if revoking fails, and says so", async () => {
-    const { deps, docs } = makeDeps();
-    deps.setDownloadToken = vi.fn(async () => {
-      throw new Error("storage down");
+  it("one failed file doesn't stop the others, and the response says so", async () => {
+    const { deps, docs, tokens } = makeDeps();
+    const set = deps.setDownloadToken;
+    deps.setDownloadToken = vi.fn(async (path, token, env) => {
+      if (path.endsWith("deed.pdf")) throw new Error("storage down");
+      return set(path, token, env);
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
     const res = await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
     expect(await res.json()).toEqual({ removed: true, emailed: true, linksRevoked: false });
     expect(docs["users/arjun"]).toMatchObject({ familyId: "fam_new" });
+    expect(tokens.get("documents/maya/HOME/m1/deed.pdf")).toBe("old");
+    expect(tokens.get("documents/maya/HOME/m1/map.jpg")).not.toBe("old");
+    expect(tokens.get("household/raman/HOME/h1/boiler.pdf")).not.toBe("old");
+  });
+
+  it("a folder that can't be listed is reported, and the other folders are still done", async () => {
+    const { deps, tokens } = makeDeps();
+    const list = deps.listFiles;
+    deps.listFiles = vi.fn(async (prefix, env) => {
+      if (prefix === "documents/maya/") throw new Error("storage down");
+      return list(prefix, env);
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
+    expect((await res.json()).linksRevoked).toBe(false);
+    expect(tokens.get("documents/arjun/PERSONAL/d1/passport.pdf")).not.toBe("old");
+    expect(tokens.get("household/raman/HOME/h1/boiler.pdf")).not.toBe("old");
   });
 
   it("can't revoke without the bucket configured, and says so", async () => {
     const { deps } = makeDeps();
     const res = await handleMembership(post({ action: "remove", uid: "arjun" }), { ...ENV, VITE_FIREBASE_STORAGE_BUCKET: undefined }, deps);
     expect((await res.json()).linksRevoked).toBe(false);
+    expect(deps.listFiles).not.toHaveBeenCalled();
     expect(deps.setDownloadToken).not.toHaveBeenCalled();
   });
 
@@ -359,22 +349,6 @@ describe("revoking old file links on removal", () => {
     const { deps } = makeDeps();
     await handleMembership(post({ action: "remove", uid: "leela" }), ENV, deps);
     expect(deps.setDownloadToken).not.toHaveBeenCalled();
-  });
-});
-
-describe("download URL helpers", () => {
-  it("round-trips a path with spaces and slashes", () => {
-    const path = "documents/u1/c_x/d1/My scan (1).pdf";
-    expect(storagePathFromUrl(downloadUrl(BUCKET, path, "t"), BUCKET)).toBe(path);
-  });
-  it("rejects other hosts, other buckets and malformed URLs", () => {
-    expect(storagePathFromUrl(downloadUrl("other-bucket", "documents/u/x", "t"), BUCKET)).toBeNull();
-    expect(storagePathFromUrl("https://evil.example/v0/b/demo-proj.firebasestorage.app/o/x", BUCKET)).toBeNull();
-    expect(storagePathFromUrl("nope", BUCKET)).toBeNull();
-  });
-  it("rewriteUrls returns null when nothing matches", () => {
-    expect(rewriteUrls({ A: [{ files: [{ url: "u" }] }] }, new Map([["v", "w"]]))).toBeNull();
-    expect(rewriteUrls(undefined, new Map())).toBeNull();
   });
 });
 
@@ -450,7 +424,7 @@ describe("leave", () => {
     // Old tokens are gone for the leaver's and the family's files; other families are untouched.
     expect(tokens.get("documents/arjun/PERSONAL/d1/passport.pdf")).not.toBe("old");
     expect(tokens.get("documents/maya/HOME/m1/deed.pdf")).not.toBe("old");
-    expect(urlsOf(docs, "maya")).not.toContain("token=old");
+    expect(tokens.get("documents/zed/PERSONAL/z1/z.pdf")).toBe("old");
     expect(urlsOf(docs, "zed")).toBe(zedBefore);
     expect(sent).toEqual([]);
   });

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "@/test/renderApp";
-import { seedFamily, storedDoc } from "@/test/fixtures";
-import { db, fakeUrl, storageControl } from "@/test/fakeFirebase";
+import { legacyStoredFile, seedFamily, storedDoc } from "@/test/fixtures";
+import { db, storageControl } from "@/test/fakeFirebase";
 
 /** pdf.js needs canvas and a worker: jsdom has neither, so lib/pdf is faked at its boundary. */
 const pdf = vi.hoisted(() => ({
@@ -43,7 +43,7 @@ const openViewer = async () => {
 };
 
 const storageFetches = (spy: { mock: { calls: unknown[][] } }) =>
-  spy.mock.calls.map(([u]) => decodeURIComponent(String(u))).filter((u) => u.startsWith("https://fake.storage/"));
+  spy.mock.calls.map(([u]) => decodeURIComponent(String(u))).filter((u) => u.includes("firebasestorage.googleapis.com"));
 
 describe("Document viewer", () => {
   it("opens full screen on the first file and renders a PDF's pages", async () => {
@@ -124,11 +124,10 @@ describe("Document viewer", () => {
   it("loads the file on screen and the next one, not the whole document", async () => {
     seedFamily();
     seedMarks(["a.pdf", "b.jpg", "c.jpg"]);
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
     const { viewer } = await openViewer();
     await within(viewer).findByRole("img", { name: "Page 1 of 2" });
-    await waitFor(() => expect(storageFetches(fetchSpy).some((u) => u.endsWith("b.jpg"))).toBe(true));
-    expect(storageFetches(fetchSpy).some((u) => u.endsWith("c.jpg"))).toBe(false);
+    await waitFor(() => expect(storageControl.sdkReads.some((p) => p.endsWith("b.jpg"))).toBe(true));
+    expect(storageControl.sdkReads.some((p) => p.endsWith("c.jpg"))).toBe(false);
   });
 
   it("offers Retry when a file can't be loaded", async () => {
@@ -145,58 +144,65 @@ describe("Document viewer", () => {
     expect(await within(viewer).findByRole("img", { name: "a.jpg" })).toBeInTheDocument();
   });
 
-  it("still opens a file whose saved link is dead, through Storage under the rules", async () => {
+  it("reads files only through Storage under the rules, never through a download link", async () => {
     seedFamily();
     seedMarks(["a.jpg"]);
-    // The URL's token was replaced (a removal from the family) and this record missed the rewrite.
-    storageControl.failFetch = (url) => (decodeURIComponent(url).endsWith("a.jpg") ? 403 : null);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
     const { viewer } = await openViewer();
     expect(await within(viewer).findByRole("img", { name: "a.jpg" })).toBeInTheDocument();
     expect(storageControl.sdkReads).toEqual(["documents/alice/PERSONAL/m/a.jpg"]);
-    expect(within(viewer).queryByText("Couldn't load this file")).not.toBeInTheDocument();
+    expect(storageFetches(fetchSpy)).toEqual([]);
+    expect(storageControl.downloadUrlRequests).toEqual([]);
+  });
+
+  it("opens an old record that has only a download URL by its path, and never uses the URL", async () => {
+    seedFamily();
+    db.update("users/alice", {
+      "documents.PERSONAL": [{ id: "m", title: "Marks", uploadedAt: "2026-01-15T10:00:00.000Z", files: [legacyStoredFile("alice", "PERSONAL", "m", "a.jpg")] }],
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const { viewer } = await openViewer();
+    expect(await within(viewer).findByRole("img", { name: "a.jpg" })).toBeInTheDocument();
+    expect(storageControl.sdkReads).toEqual(["documents/alice/PERSONAL/m/a.jpg"]);
+    expect(storageFetches(fetchSpy)).toEqual([]);
   });
 
   it("retries a dropped connection once before saying anything", async () => {
     seedFamily();
     seedMarks(["a.jpg"]);
     let drops = 1; // an iOS home-screen app's first request after resuming
-    storageControl.failFetch = () => (drops-- > 0 ? "network" : null);
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    storageControl.failRead = () => (drops-- > 0 ? "storage/retry-limit-exceeded" : null);
     const { viewer } = await openViewer();
     expect(await within(viewer).findByRole("img", { name: "a.jpg" })).toBeInTheDocument();
-    expect(storageFetches(fetchSpy).filter((u) => u.endsWith("a.jpg"))).toHaveLength(2);
-    expect(storageControl.sdkReads).toEqual([]);
+    expect(storageControl.sdkReads.filter((p) => p.endsWith("a.jpg"))).toHaveLength(2);
+    expect(within(viewer).queryByText("Couldn't load this file")).not.toBeInTheDocument();
   });
 
-  it("never lets the browser cache a file", async () => {
+  it("doesn't retry a refusal: the rules said no", async () => {
     seedFamily();
     seedMarks(["a.jpg"]);
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    storageControl.failRead = () => "storage/unauthorized";
     const { viewer } = await openViewer();
-    await within(viewer).findByRole("img", { name: "a.jpg" });
-    const calls = fetchSpy.mock.calls.filter(([u]) => String(u).startsWith("https://fake.storage/"));
-    expect(calls.length).toBeGreaterThan(0);
-    for (const [, init] of calls) expect(init?.cache).toBe("no-store");
+    expect(await within(viewer).findByText("You don't have access to this file any more.")).toBeInTheDocument();
+    expect(storageControl.sdkReads).toHaveLength(1);
   });
 
   it("says why a file can't be loaded", async () => {
     seedFamily();
     seedMarks(["gone.jpg", "denied.jpg", "offline.jpg"]);
     storageControl.objects.delete("documents/alice/PERSONAL/m/gone.jpg");
-    storageControl.failFetch = (url) =>
-      decodeURIComponent(url).endsWith("denied.jpg") ? 403 : decodeURIComponent(url).endsWith("offline.jpg") ? "network" : null;
     storageControl.failRead = (path) =>
       path.endsWith("denied.jpg") ? "storage/unauthorized" : path.endsWith("offline.jpg") ? "storage/retry-limit-exceeded" : null;
     const { user, viewer } = await openViewer();
     expect(await within(viewer).findByText("This file is missing from storage. Someone may have deleted it.")).toBeInTheDocument();
     await user.click(within(viewer).getByRole("button", { name: "Show denied.jpg" }));
     expect(await within(viewer).findByText("You don't have access to this file any more.")).toBeInTheDocument();
-    // The codes behind it, for a screenshot: never the URL or its token.
-    expect(within(viewer).getByText("link: HTTP 403 · storage: storage/unauthorized")).toBeInTheDocument();
-    expect(viewer).not.toHaveTextContent(/fake\.storage|token/);
+    // The codes behind it, for a screenshot: never the path.
+    expect(within(viewer).getByText("storage: storage/unauthorized")).toBeInTheDocument();
+    expect(viewer).not.toHaveTextContent(/documents\/alice/);
     await user.click(within(viewer).getByRole("button", { name: "Show offline.jpg" }));
     expect(await within(viewer).findByText("Check your connection and try again.", {}, { timeout: 3000 })).toBeInTheDocument();
-    expect(within(viewer).getByText("link: network (Load failed) · storage: storage/retry-limit-exceeded")).toBeInTheDocument();
+    expect(within(viewer).getByText("storage: storage/retry-limit-exceeded")).toBeInTheDocument();
     expect(within(viewer).getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
@@ -236,7 +242,7 @@ describe("Document viewer", () => {
     const type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     storageControl.objects.set(path, { size: 2048, type });
     db.update("users/alice", {
-      "documents.PERSONAL": [{ id: "m", title: "Marks", uploadedAt: "2026-01-15T10:00:00.000Z", files: [{ name: "notes.docx", url: fakeUrl(path), type, size: 2048 }] }],
+      "documents.PERSONAL": [{ id: "m", title: "Marks", uploadedAt: "2026-01-15T10:00:00.000Z", files: [{ name: "notes.docx", path, type, size: 2048 }] }],
     });
     const { viewer } = await openViewer();
     expect(await within(viewer).findByText("Preview isn't available for this file")).toBeInTheDocument();

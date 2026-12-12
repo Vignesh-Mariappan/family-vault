@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { storagePath } from "@/lib/storedFile";
 import {
   Drawer,
   DrawerContent,
@@ -37,7 +38,7 @@ export function EditDocumentDrawer({
   editInProgress: boolean;
 }) {
   const [title, setTitle] = useState("");
-  const [removedUrls, setRemovedUrls] = useState<Set<string>>(new Set());
+  const [removedPaths, setRemovedUrls] = useState<Set<string>>(new Set());
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const [compress, setCompress] = useState(readCompressPreference);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -59,7 +60,7 @@ export function EditDocumentDrawer({
 
   const existing = document.files ?? [];
   // A removed URL that no longer exists (changed in another tab) doesn't count.
-  const removedCount = existing.filter((f) => removedUrls.has(f.url)).length;
+  const removedCount = existing.filter((f) => removedPaths.has(storagePath(f))).length;
   const keptCount = existing.length - removedCount;
   const trimmedTitle = title.trim();
   const changed =
@@ -69,11 +70,11 @@ export function EditDocumentDrawer({
   const totalCount = keptCount + newFiles.length;
   const canSave = !titleError && totalCount > 0 && changed && !editInProgress;
 
-  const toggleRemoved = (url: string) =>
+  const toggleRemoved = (path: string) =>
     setRemovedUrls((prev) => {
       const next = new Set(prev);
-      if (next.has(url)) next.delete(url);
-      else if (totalCount > 1) next.add(url); // never remove the document's last file
+      if (next.has(path)) next.delete(path);
+      else if (totalCount > 1) next.add(path); // never remove the document's last file
       return next;
     });
 
@@ -94,7 +95,7 @@ export function EditDocumentDrawer({
     onSubmit(
       {
         title: trimmedTitle,
-        removeUrls: existing.filter((f) => removedUrls.has(f.url)).map((f) => f.url),
+        removePaths: existing.filter((f) => removedPaths.has(storagePath(f))).map((f) => storagePath(f)),
         newFiles,
       },
       compress
@@ -131,10 +132,10 @@ export function EditDocumentDrawer({
             <div className="kicker mb-2">Files</div>
             <ul className="flex flex-col gap-1.5 max-h-52 overflow-y-auto" aria-label="Document files">
               {existing.map((file) => {
-                const removed = removedUrls.has(file.url);
+                const removed = removedPaths.has(storagePath(file));
                 const isLastFile = !removed && totalCount === 1;
                 return (
-                  <li key={file.url} className="flex items-center justify-between gap-2 rounded-2xl bg-secondary/70 py-1.5 pl-3 pr-1.5 text-sm">
+                  <li key={storagePath(file)} className="flex items-center justify-between gap-2 rounded-2xl bg-secondary/70 py-1.5 pl-3 pr-1.5 text-sm">
                     <span className="truncate">
                       <span className={removed ? "line-through opacity-50" : ""}>{file.name}</span>
                       <span className="ml-2 text-xs opacity-60">{formatBytes(file.size || 0, 1)}</span>
@@ -154,7 +155,7 @@ export function EditDocumentDrawer({
                             : "Remove this file"
                       }
                       aria-label={removed ? `Keep ${file.name}` : `Remove ${file.name}`}
-                      onClick={() => toggleRemoved(file.url)}
+                      onClick={() => toggleRemoved(storagePath(file))}
                     >
                       {removed ? <RotateCcw className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5 text-destructive" />}
                     </Button>

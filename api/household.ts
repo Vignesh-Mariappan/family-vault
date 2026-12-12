@@ -6,8 +6,9 @@
  *
  * The files are copied inside Cloud Storage (Admin SDK), not through the
  * phone: no download and re-upload, and no dependence on the bucket's CORS
- * settings. Each copy gets its own new download token, so a link to the old
- * file never opens the new one.
+ * settings. Records keep each file's Storage path, never a download URL (its
+ * token would skip the security rules); each copy's inherited token is
+ * replaced with one nobody is given, so a link to the old file never opens it.
  *
  * Order, so nothing is ever lost:
  *  1. check (read only): the caller is in their family, the document is theirs
@@ -44,10 +45,10 @@ export interface Tx {
 export interface HouseholdDeps {
   verifyIdToken: (token: string, env: HouseholdEnv) => Promise<{ uid: string }>;
   transaction: <T>(env: HouseholdEnv, work: (tx: Tx) => Promise<T>) => Promise<T>;
-  /** The Storage path a saved file URL points at, or null if it isn't one of this bucket's. */
+  /** LEGACY records: the Storage path a saved download URL points at, or null if it isn't one of this bucket's. */
   pathFromUrl: (url: string, env: HouseholdEnv) => string | null;
-  /** Copies a Storage object (with a new download token) and returns the copy's download URL. */
-  copyFile: (from: string, to: string, env: HouseholdEnv) => Promise<string>;
+  /** Copies a Storage object, giving the copy a new download token that is never handed out. */
+  copyFile: (from: string, to: string, env: HouseholdEnv) => Promise<void>;
   /** Deletes a Storage object; a missing one is fine. */
   deleteFile: (path: string, env: HouseholdEnv) => Promise<void>;
   now: () => string;
@@ -64,7 +65,7 @@ const isKey = (value: unknown): value is string => typeof value === "string" && 
 /** Keys of the built-in categories (src/types Categories). Every vault has them. */
 export const BUILT_IN_CATEGORIES = ["PERSONAL", "PROFESSIONAL", "HEALTH", "INVESTMENTS", "EDUCATIONAL", "HOME"];
 
-type StoredFile = { name?: unknown; url?: unknown } & Data;
+type StoredFile = { name?: unknown; path?: unknown; url?: unknown } & Data;
 type StoredDocument = { id?: unknown; files?: StoredFile[] } & Data;
 
 const list = (record: Data | null, category: string): StoredDocument[] => {
@@ -72,7 +73,14 @@ const list = (record: Data | null, category: string): StoredDocument[] => {
   return Array.isArray(docs) ? (docs as StoredDocument[]) : [];
 };
 
-const fileUrls = (doc: StoredDocument) => (Array.isArray(doc.files) ? doc.files.map((f) => f?.url) : []);
+/** Each file's Storage path: `path`, or for an old record the path inside its `url`. Null if neither. */
+const filePaths = (doc: StoredDocument, pathFromUrl: (url: string) => string | null): (string | null)[] =>
+  Array.isArray(doc.files)
+    ? doc.files.map((f) => (typeof f?.path === "string" && f.path ? f.path : typeof f?.url === "string" ? pathFromUrl(f.url) : null))
+    : [];
+
+/** Inside `folder` (with its trailing slash), with no "." or ".." segment. */
+const isUnder = (path: string, folder: string) => path.startsWith(folder) && !path.split("/").some((s) => s === "." || s === "..");
 
 // ------------------------------------------------------------- the rules ---
 
@@ -112,10 +120,9 @@ export async function planMove(tx: Tx, callerUid: string, request: MoveRequest, 
 
   const copies: { from: string; to: string }[] = [];
   const taken = new Set<string>();
-  for (const url of fileUrls(document)) {
-    const from = typeof url === "string" ? pathFromUrl(url) : null;
+  for (const from of filePaths(document, pathFromUrl)) {
     // Only the caller's own files: never copy someone else's into the Household.
-    if (!from || !from.startsWith(`documents/${callerUid}/`)) return refuse(409, "cannot_move");
+    if (!from || !isUnder(from, `documents/${callerUid}/`)) return refuse(409, "cannot_move");
     const name = from.split("/").pop()!;
     let unique = name;
     for (let n = 2; taken.has(unique.toLowerCase()); n++) unique = `${n}_${name}`;
@@ -132,15 +139,16 @@ const categoryExists = (household: Data | null, key: string) =>
 
 /**
  * Step 3: nothing changed since step 1? Then the document leaves the caller's
- * record and joins the Household, with the copies' URLs, in one transaction.
+ * record and joins the Household, with the copies' paths, in one transaction.
+ * A legacy `url` is dropped: the moved record holds paths only.
  */
 export async function commitMove(
   tx: Tx,
   callerUid: string,
   request: MoveRequest,
   plan: Extract<MovePlan, { ok: true }>,
-  newUrls: string[],
-  now: string
+  now: string,
+  pathFromUrl: (url: string) => string | null
 ): Promise<{ ok: true } | Refusal> {
   const caller = await tx.get(`users/${callerUid}`);
   const family = await tx.get(`families/${plan.familyId}`);
@@ -150,13 +158,18 @@ export async function commitMove(
   const docs = list(caller, request.category);
   const current = docs.find((d) => d.id === request.documentId);
   // Edited in between (files added or removed)? Then the copies are stale.
-  if (!current || JSON.stringify(fileUrls(current)) !== JSON.stringify(fileUrls(plan.document))) return refuse(409, "changed");
+  if (!current || JSON.stringify(filePaths(current, pathFromUrl)) !== JSON.stringify(filePaths(plan.document, pathFromUrl)))
+    return refuse(409, "changed");
   if (!categoryExists(household, request.toCategory)) return refuse(400, "invalid_category");
   if (list(household, request.toCategory).some((d) => d.id === request.documentId)) return refuse(409, "already_there");
 
   const moved: StoredDocument = {
     ...current,
-    files: (current.files ?? []).map((f, i) => ({ ...f, name: plan.copies[i].to.split("/").pop(), url: newUrls[i] })),
+    files: (current.files ?? []).map((f, i) => ({
+      ...Object.fromEntries(Object.entries(f).filter(([key]) => key !== "url")),
+      name: plan.copies[i].to.split("/").pop(),
+      path: plan.copies[i].to,
+    })),
     updatedAt: now,
   };
   tx.update(`users/${callerUid}`, { [`documents.${request.category}`]: docs.filter((d) => d.id !== request.documentId) });
@@ -207,12 +220,12 @@ export async function handleHousehold(request: Request, env: HouseholdEnv, deps:
 
   let result: { ok: true } | Refusal;
   try {
-    const urls: string[] = [];
     for (const { from, to } of plan.copies) {
-      urls.push(await deps.copyFile(from, to, env));
+      // Recorded first: a copy that fails partway can still leave an object behind.
       copied.push(to);
+      await deps.copyFile(from, to, env);
     }
-    result = await deps.transaction(env, (tx) => commitMove(tx, callerUid, move, plan, urls, deps.now()));
+    result = await deps.transaction(env, (tx) => commitMove(tx, callerUid, move, plan, deps.now(), (url) => deps.pathFromUrl(url, env)));
   } catch (error) {
     console.error("household: move failed", error);
     await dropCopies();
@@ -251,9 +264,6 @@ export function storagePathFromUrl(url: string, bucket: string): string | null {
     return null;
   }
 }
-
-export const downloadUrl = (bucket: string, path: string, token: string) =>
-  `https://${STORAGE_HOST}/v0/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
 
 let adminApp: import("firebase-admin/app").App | undefined;
 const getAdminApp = async (env: HouseholdEnv) => {
@@ -297,11 +307,10 @@ const defaultDeps: HouseholdDeps = {
     const copy = bucket.file(to);
     await bucket.file(from).copy(copy);
     // The copy inherits the original's token: replace it (clear, then set, as
-    // in api/membership.ts replaceDownloadToken), so an old link never opens it.
-    const token = crypto.randomUUID();
+    // in api/membership.ts replaceDownloadToken) with one nobody is told, so an
+    // old link never opens it. (Firebase keeps at least one token per object.)
     await copy.setMetadata({ metadata: { firebaseStorageDownloadTokens: null } });
-    await copy.setMetadata({ metadata: { firebaseStorageDownloadTokens: token } });
-    return downloadUrl(bucket.name, to, token);
+    await copy.setMetadata({ metadata: { firebaseStorageDownloadTokens: crypto.randomUUID() } });
   },
 
   async deleteFile(path, env) {

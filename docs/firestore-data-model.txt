@@ -23,7 +23,10 @@ DocEntry:
   title: "Policy 2026"
   uploadedAt: "ISO-8601 string"
   updatedAt: "ISO-8601 string"      # optional; set when the document is edited
-  files: [ { name, url, type, size, originalSize? } ]   # never empty (an edit must leave ≥1 file); names unique (case-insensitive)
+  files: [ { name, path, type, size, originalSize? } ]  # never empty (an edit must leave ≥1 file); names unique (case-insensitive)
+  # path: the file's Storage path (below). Files are read only through the Storage SDK, under storage.rules.
+  # LEGACY: records saved before paths have `url` (a download URL; its token bypasses the rules) instead
+  # of `path`. The app only reads the path out of it; scripts/migrate-storage-paths.ts rewrites them.
   # originalSize is set only when the file was compressed before upload.
   # Edits (src/services/documents/documents.service.ts updateDocument) rewrite documents.<categoryKey>
   # in a transaction; removed files are deleted from Storage after it commits.
@@ -33,7 +36,7 @@ Firebase Storage path for each file:
   documents/{uid}/{categoryKey}/{documentId}/{8-hex-chars}_{fileName}   # added later by an edit
   documents/{uid}/{categoryKey}/{title}/{fileName}                      # very old uploads
   # The random prefix on files added by an edit means a new file can never land on the
-  # path of a removed file whose deletion is still pending. Always reach files by `url`.
+  # path of a removed file whose deletion is still pending. Always reach files by `path` (storagePath(file)).
 
 families/
   family123/
