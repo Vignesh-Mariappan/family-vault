@@ -47,7 +47,11 @@ export function CropEditor({
     if (!stage) return;
     const fit = () => {
       const pad = 28;
-      const availableWidth = Math.max(0, stage.clientWidth - pad * 2);
+      // The stage pads itself by the side safe-area insets (the notch in
+      // landscape); clientWidth includes that padding, so take it off.
+      const style = getComputedStyle(stage);
+      const insets = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      const availableWidth = Math.max(0, stage.clientWidth - insets - pad * 2);
       const availableHeight = Math.max(0, stage.clientHeight - pad * 2);
       const scale = Math.min(availableWidth / page.previewWidth, availableHeight / page.previewHeight);
       setBox({ width: Math.floor(page.previewWidth * scale), height: Math.floor(page.previewHeight * scale) });
@@ -103,7 +107,7 @@ export function CropEditor({
 
   return (
     <div className="absolute inset-0 z-20 flex flex-col bg-black text-white" role="region" aria-label="Adjust crop">
-      <div className="flex items-center justify-between gap-2 p-3 border-b border-white/10">
+      <div className="flex items-center justify-between gap-2 border-b border-white/10 pt-safe-3 pr-safe-3 pb-3 pl-safe-3">
         <Button variant="ghost" size="sm" className="cursor-pointer text-white" onClick={onCancel}>
           <X /> Cancel
         </Button>
@@ -118,7 +122,7 @@ export function CropEditor({
         </Button>
       </div>
 
-      <div ref={stageRef} className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden touch-none select-none">
+      <div ref={stageRef} className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden touch-none select-none pr-safe-0 pl-safe-0">
         {imageUrl && box.width > 0 && (
           <div ref={frameRef} className="relative" style={{ width: box.width, height: box.height }}>
             <img src={imageUrl} alt="Page photo" className="block w-full h-full" draggable={false} />
@@ -183,7 +187,7 @@ export function CropEditor({
         )}
       </div>
 
-      <div className="p-3 border-t border-white/10 space-y-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="safe-bottom space-y-2 border-t border-white/10 pt-3 pr-safe-3 pl-safe-3">
         <p className={`text-xs text-center min-h-4 ${problem ? "text-destructive" : "text-white/70"}`} role="status">
           {problem ?? (page.detected ? "Drag the corners onto the document's corners." : "No document edge found. Drag the corners onto the document's corners.")}
         </p>

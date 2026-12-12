@@ -113,3 +113,39 @@ describe("Scanner: where a scan is saved", () => {
     expect((db.get("users/alice")!.customCategories as unknown[]).length).toBe(1);
   });
 });
+
+/** The element that holds `el` and carries one of the given classes, if any. */
+const barWith = (el: HTMLElement, classes: RegExp) => {
+  for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+    if ([...node.classList].some((c) => classes.test(c))) return node;
+  }
+  return null;
+};
+const TOP_INSET = /^(?:safe-top|pt-safe-\d+)$/;
+const BOTTOM_INSET = /^(?:safe-bottom|pb-safe-\d+)$/;
+
+describe("Scanner: clears the notch and home indicator in the installed app", () => {
+  // Regression: the corner editor's top bar had plain p-3 and no top inset, so in
+  // the home-screen app (viewport-fit=cover, black-translucent status bar) the
+  // Dynamic Island covered Cancel and Done, and a crop could not be applied.
+  it("keeps the corner editor's Cancel and Done below the status bar", async () => {
+    seedFamily();
+    const user = userEvent.setup();
+    const dialog = await scan(user, "Bill");
+    await user.click(within(dialog).getByLabelText(/remove background/i));
+    await user.click(within(dialog).getByRole("button", { name: "Crop page 1" }));
+    const editor = await screen.findByRole("region", { name: "Adjust crop" });
+    for (const name of [/cancel/i, /done/i]) {
+      expect(barWith(within(editor).getByRole("button", { name }), TOP_INSET), String(name)).not.toBeNull();
+    }
+    expect(barWith(within(editor).getByRole("button", { name: /whole photo/i }), BOTTOM_INSET)).not.toBeNull();
+  });
+
+  it("keeps the scanner's Close and Save to vault clear of the status bar and home indicator", async () => {
+    seedFamily();
+    const user = userEvent.setup();
+    const dialog = await scan(user, "Bill");
+    expect(barWith(within(dialog).getByRole("button", { name: "Close scanner" }), TOP_INSET)).not.toBeNull();
+    expect(barWith(within(dialog).getByRole("button", { name: /save to vault/i }), BOTTOM_INSET)).not.toBeNull();
+  });
+});
