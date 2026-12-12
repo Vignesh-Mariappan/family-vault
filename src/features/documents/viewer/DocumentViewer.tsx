@@ -243,6 +243,8 @@ function Stage({
     return (
       <StageMessage icon={<FileWarning className="h-6 w-6" />} title="Couldn't load this file">
         <p className="max-w-xs text-sm text-muted-foreground">{entry.message}</p>
+        {/* Codes only, so a screenshot says exactly what failed. */}
+        <p className="max-w-xs font-mono text-[11px] text-muted-foreground/70">{entry.detail}</p>
         <Button variant="outline" className="mt-1 cursor-pointer" onClick={() => onRetry(file)}>
           <RotateCw className="mr-2 h-4 w-4" />
           Retry

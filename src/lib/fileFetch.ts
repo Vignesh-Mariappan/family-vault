@@ -22,12 +22,19 @@ export type FileFetchFailure = "network" | "not-found" | "denied" | "server";
 
 export class FileFetchError extends Error {
   readonly reason: FileFetchFailure;
+  /** What each attempt answered, as codes only (no URL, token or path): shown small on the error screen. */
+  detail: string;
   constructor(reason: FileFetchFailure, message: string, options?: { cause?: unknown }) {
     super(message, options);
     this.name = "FileFetchError";
     this.reason = reason;
+    this.detail = message;
   }
 }
+
+/** The codes behind a failure, for a bug report: e.g. "link: HTTP 403 · storage: storage/unauthorized". */
+export const fileFetchDetail = (error: unknown): string =>
+  error instanceof FileFetchError ? error.detail : error instanceof Error ? error.name : "unknown";
 
 /** What the viewer says when a file can't be fetched. */
 export const describeFileFetchFailure = (error: unknown): string => {
@@ -73,7 +80,7 @@ const fetchUrl = async (url: string, signal?: AbortSignal): Promise<Blob> => {
     response = await fetch(url, { signal, cache: "no-store" });
   } catch (error) {
     if (isAbort(error)) throw error;
-    throw new FileFetchError("network", "Network error", { cause: error });
+    throw new FileFetchError("network", `network (${(error as Error | null)?.message || "failed"})`, { cause: error });
   }
   if (!response.ok) throw new FileFetchError(fromStatus(response.status), `HTTP ${response.status}`);
   try {
@@ -81,7 +88,7 @@ const fetchUrl = async (url: string, signal?: AbortSignal): Promise<Blob> => {
     return new Blob([await response.arrayBuffer()], { type });
   } catch (error) {
     if (isAbort(error)) throw error;
-    throw new FileFetchError("network", "The download was cut off", { cause: error });
+    throw new FileFetchError("network", "network (cut off)", { cause: error });
   }
 };
 
@@ -103,7 +110,8 @@ const fetchWithSdk = async (url: string): Promise<Blob> => {
   } catch (error) {
     const code = (error as { code?: string } | null)?.code ?? "";
     // Not a Storage URL ref() understands, or no SDK route: nothing better to say than "network".
-    throw new FileFetchError(SDK_REASONS[code] ?? "network", `Storage SDK: ${code || String(error)}`, { cause: error });
+    // Codes only: an SDK message can name the file's path.
+    throw new FileFetchError(SDK_REASONS[code] ?? "network", code || (error as Error | null)?.name || "error", { cause: error });
   }
 };
 
@@ -135,9 +143,12 @@ export const fetchStoredFileBlob = async (file: Pick<StoredFile, "url">, signal?
   } catch (error) {
     if (signal?.aborted || isAbort(error)) throw isAbort(error) ? error : abortError();
     const second = error as FileFetchError;
-    console.warn(`Couldn't fetch a file by its link (${first.message}) or through Storage (${second.message}).`);
+    const detail = `link: ${first.message} · storage: ${second.message}`;
+    console.warn(`Couldn't fetch a file (${detail}).`);
     // The SDK knows better than an opaque network failure; otherwise keep the URL's answer.
-    throw first.reason === "network" ? second : first;
+    const failure = first.reason === "network" ? second : first;
+    failure.detail = detail;
+    throw failure;
   }
 };
 

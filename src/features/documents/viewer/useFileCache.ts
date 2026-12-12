@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { describeFileFetchFailure, fetchStoredFile } from "@/lib/fileFetch";
+import { describeFileFetchFailure, fetchStoredFile, fileFetchDetail } from "@/lib/fileFetch";
 import type { StoredFile } from "@/types";
 
 export type FileEntry =
@@ -7,7 +7,7 @@ export type FileEntry =
   /** `objectUrl` points at `file` and lives until the viewer closes. */
   | { status: "ready"; file: File; objectUrl: string }
   /** `message` says why, for the person (missing, no access, offline). */
-  | { status: "error"; message: string };
+  | { status: "error"; message: string; detail: string };
 
 /**
  * The viewer's files, fetched once per opening and kept in memory only (never
@@ -50,7 +50,7 @@ export function useFileCache() {
         if (ctrl.signal.aborted) return;
         console.error("Error loading file to view:", error);
         started.current.delete(file.url);
-        setEntries((e) => ({ ...e, [file.url]: { status: "error", message: describeFileFetchFailure(error) } }));
+        setEntries((e) => ({ ...e, [file.url]: { status: "error", message: describeFileFetchFailure(error), detail: fileFetchDetail(error) } }));
       }
     );
   }, []);

@@ -191,8 +191,12 @@ describe("Document viewer", () => {
     expect(await within(viewer).findByText("This file is missing from storage. Someone may have deleted it.")).toBeInTheDocument();
     await user.click(within(viewer).getByRole("button", { name: "Show denied.jpg" }));
     expect(await within(viewer).findByText("You don't have access to this file any more.")).toBeInTheDocument();
+    // The codes behind it, for a screenshot: never the URL or its token.
+    expect(within(viewer).getByText("link: HTTP 403 · storage: storage/unauthorized")).toBeInTheDocument();
+    expect(viewer).not.toHaveTextContent(/fake\.storage|token/);
     await user.click(within(viewer).getByRole("button", { name: "Show offline.jpg" }));
     expect(await within(viewer).findByText("Check your connection and try again.", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(within(viewer).getByText("link: network (Load failed) · storage: storage/retry-limit-exceeded")).toBeInTheDocument();
     expect(within(viewer).getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
