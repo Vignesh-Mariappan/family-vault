@@ -83,7 +83,7 @@ export default function WelcomeCelebration({ onDone }: { onDone: () => void }) {
       <button
         type="button"
         onClick={() => leave()}
-        className="safe-top absolute right-4 top-4 z-10 grid h-10 w-10 cursor-pointer place-items-center rounded-full border border-foreground/15 bg-background/40 text-muted-foreground backdrop-blur-md hover:text-foreground"
+        className="absolute top-[calc(env(safe-area-inset-top)+1rem)] right-[max(1rem,env(safe-area-inset-right))] z-10 grid h-10 w-10 cursor-pointer place-items-center rounded-full border border-foreground/15 bg-background/40 text-muted-foreground backdrop-blur-md hover:text-foreground"
         aria-label="Skip the welcome"
       >
         <X className="h-4 w-4" aria-hidden />
@@ -91,7 +91,7 @@ export default function WelcomeCelebration({ onDone }: { onDone: () => void }) {
 
       {/* Scrolls on short screens; min-h-full centres without pushing the top out of reach. */}
       <div className="relative h-full overflow-y-auto">
-        <div className="safe-top safe-bottom flex min-h-full flex-col items-center justify-center gap-4 px-6 py-4 sm:gap-6">
+        <div className="flex min-h-full flex-col items-center justify-center gap-4 px-6 pt-safe-4 pb-safe-4 sm:gap-6">
           {/* ------------------------------------------------ the vault */}
           <div className="relative my-6 aspect-square w-[min(66vw,36vh)] shrink-0 sm:my-8" aria-hidden>
             <div className="absolute inset-0 rounded-full border border-foreground/10" />

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchShareableFile } from "@/lib/share";
+import { describeFileFetchFailure, fetchStoredFile } from "@/lib/fileFetch";
 import type { StoredFile } from "@/types";
 
 export type FileEntry =
   | { status: "loading" }
   /** `objectUrl` points at `file` and lives until the viewer closes. */
   | { status: "ready"; file: File; objectUrl: string }
-  | { status: "error" };
+  /** `message` says why, for the person (missing, no access, offline). */
+  | { status: "error"; message: string };
 
 /**
  * The viewer's files, fetched once per opening and kept in memory only (never
@@ -38,7 +39,7 @@ export function useFileCache() {
     if (!ctrl || started.current.has(file.url)) return;
     started.current.add(file.url);
     setEntries((e) => ({ ...e, [file.url]: { status: "loading" } }));
-    fetchShareableFile(file, ctrl.signal).then(
+    fetchStoredFile(file, ctrl.signal).then(
       (fetched) => {
         if (ctrl.signal.aborted) return;
         const objectUrl = URL.createObjectURL(fetched);
@@ -49,7 +50,7 @@ export function useFileCache() {
         if (ctrl.signal.aborted) return;
         console.error("Error loading file to view:", error);
         started.current.delete(file.url);
-        setEntries((e) => ({ ...e, [file.url]: { status: "error" } }));
+        setEntries((e) => ({ ...e, [file.url]: { status: "error", message: describeFileFetchFailure(error) } }));
       }
     );
   }, []);

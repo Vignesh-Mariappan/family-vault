@@ -1,4 +1,4 @@
-import type { StoredFile } from "@/types";
+import { fetchStoredFile } from "@/lib/fileFetch";
 
 /**
  * Sharing files to other apps through the system share sheet (Web Share API
@@ -13,12 +13,7 @@ export const canShareFiles = () =>
   typeof navigator !== "undefined" && typeof navigator.share === "function" && typeof navigator.canShare === "function";
 
 /** Downloads one stored file into a `File` the share sheet accepts (name and MIME type kept). */
-export const fetchShareableFile = async (file: Pick<StoredFile, "name" | "url" | "type">, signal?: AbortSignal) => {
-  const response = await fetch(file.url, { signal });
-  if (!response.ok) throw new Error(`Failed to fetch ${file.name}: ${response.status}`);
-  const type = file.type || response.headers.get("content-type") || "application/octet-stream";
-  return new File([await response.arrayBuffer()], file.name, { type });
-};
+export const fetchShareableFile = fetchStoredFile;
 
 export type ShareOutcome = "shared" | "cancelled" | "unsupported";
 
