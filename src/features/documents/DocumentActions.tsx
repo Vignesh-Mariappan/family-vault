@@ -12,10 +12,12 @@ import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { downloadDocumentAsZip, downloadFile } from "@/lib/download";
 import { formatBytes, pluralize } from "@/lib/format";
+import { canShareFiles } from "@/lib/share";
 import type { StoredDocument } from "@/types";
 import { CloudDownload, Download, Eye, House, Loader2, Pencil, Trash2 } from "lucide-react";
 import { memo, useState } from "react";
 import { cn } from "@/lib/utils";
+import { ShareDocumentDialog } from "./ShareDocumentDialog";
 
 const ACTION = "h-8 w-8 sm:h-9 sm:w-9 cursor-pointer rounded-full bg-secondary/70 hover:bg-accent";
 
@@ -31,7 +33,7 @@ export interface DocumentActionHandlers {
 }
 
 /**
- * View / Edit / Download / Delete buttons for one document, shared by every
+ * View / Edit / Download / Share / Delete buttons for one document, shared by every
  * view. Memoized: with stable handlers, a row re-renders only when its own
  * document (or the app-wide edit state) changes.
  */
@@ -162,6 +164,9 @@ export const DocumentActions = memo(function DocumentActions({
         </TooltipTrigger>
         <TooltipContent><p>Download as zip</p></TooltipContent>
       </Tooltip>
+
+      {/* Anyone who can see a document can download it, so anyone may share it too. */}
+      {canShareFiles() && <ShareDocumentDialog document={document} className={ACTION} />}
 
       {canModify && <Popover open={confirmOpen} onOpenChange={setConfirmOpen}>
         <Tooltip>
