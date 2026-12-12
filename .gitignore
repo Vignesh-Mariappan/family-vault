@@ -32,3 +32,6 @@ dist-demo
 
 # Firebase emulator logs (npm run test:rules)
 *-debug.log
+
+# Backup settings (scripts/backup/config.example.sh)
+scripts/backup/config.sh

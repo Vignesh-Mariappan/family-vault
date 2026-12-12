@@ -118,6 +118,10 @@ The installed app opens full screen with its own icon. When a new version is dep
 >
 > Without step 2 the installed app shows Google's `redirect_uri_mismatch` error. Sign-in in normal browser tabs is unaffected either way.
 
+## Backups
+
+The live data is backed up nightly to a separate Google Cloud project: Firestore (plus 7 days of point-in-time recovery), every Storage file with 30 days of history, and the sign-in accounts by hand. Setup, costs, what it doesn't cover, restore runbooks and the monthly restore drill: [docs/backups.md](./docs/backups.md). Scripts: `scripts/backup/`.
+
 ## Scripts
 
 | Script | |
@@ -134,3 +138,4 @@ The installed app opens full screen with its own icon. When a new version is dep
 * [PLAN.md](./PLAN.md): what changed, known issues, roadmap
 * [CLAUDE.md § Design system](./CLAUDE.md#design-system-signal): tokens, hues, typography and UI rules
 * [docs/firestore-data-model.txt](./docs/firestore-data-model.txt): Firestore and Storage layout
+* [docs/backups.md](./docs/backups.md): backups, restore runbooks, restore drill

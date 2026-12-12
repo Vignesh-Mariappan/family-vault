@@ -134,6 +134,10 @@ Dark is the default (`<html class="dark">` in index.html); light is a warm paper
 * The service worker only exists in production builds. To check installability: `npx vite build --config vite.demo.config.ts && npx vite preview --config vite.demo.config.ts`, then Chrome DevTools → Application → Manifest.
 * Add a test with every behavior change; add a regression test with every bug fix.
 
+## Backups
+
+`docs/backups.md`, `scripts/backup/`. The export takes the whole database and the mirror the whole bucket, so new collections and folders are covered. But restores rewrite file links with `scripts/backup/relink.ts`, which only knows `documents.<category>[].files[].url` on `users/*` and `households/*` (`scripts/backup/files.ts`, `admin.ts` `listVaults`): store file URLs anywhere else and update those, with a test in `src/__tests__/backup.scripts.test.ts`. The scripts run under Node's type stripping (`node scripts/backup/verify.ts`), type-checked by `tsconfig.scripts.json`: erasable syntax and `.ts` import paths only.
+
 ## Before you commit
 
 `npm run check` must pass, and `npm run build` must succeed. If you changed data flow, look at the `perf.metrics` table: listener counts and commits must not go up.
