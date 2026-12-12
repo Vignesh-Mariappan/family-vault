@@ -28,7 +28,8 @@ function HouseholdCard() {
         </span>
         <div className="min-w-0 flex-1">
           <h3 className="truncate font-display text-lg font-semibold tracking-tight">Household</h3>
-          <p className="text-xs text-muted-foreground">Shared by everyone in the family</p>
+          {/* One line, like a member card's email, so the cards in a row line up. */}
+          <p className="truncate text-xs text-muted-foreground">Shared by the family</p>
           <p className="kicker mt-1.5 hue-ink">Anyone can edit</p>
         </div>
         <div className="text-right">
@@ -37,7 +38,8 @@ function HouseholdCard() {
         </div>
       </div>
 
-      <div className="flex gap-2">
+      {/* Pinned to the bottom: cards in a row share a height, so their buttons line up. */}
+      <div className="mt-auto flex gap-2">
         <Link
           to={`/categories/${HOUSEHOLD_ROUTE_ID}/`}
           aria-label="Household documents"
