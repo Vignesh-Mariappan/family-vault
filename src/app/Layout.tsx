@@ -7,15 +7,16 @@ import FamilyChangeNotice from "@/features/family/FamilyChangeNotice";
 import { useAuthUser } from "@/hooks/useAuth";
 import { clearWelcome, useWelcomePending } from "@/lib/welcome";
 
-// Seen once per invited member: loaded only then.
+// Each is seen once (lib/welcome.ts), so each is loaded only then.
 const WelcomeCelebration = lazy(() => import("@/features/family/WelcomeCelebration"));
+const VaultCreatedCelebration = lazy(() => import("@/features/family/VaultCreatedCelebration"));
 
 function Welcome() {
   const pending = useWelcomePending(useAuthUser()?.uid);
   if (!pending) return null;
   return (
     <Suspense fallback={null}>
-      <WelcomeCelebration onDone={clearWelcome} />
+      {pending === "create" ? <VaultCreatedCelebration onDone={clearWelcome} /> : <WelcomeCelebration onDone={clearWelcome} />}
     </Suspense>
   );
 }

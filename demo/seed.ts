@@ -144,6 +144,12 @@ export function seedDemo() {
   // ?welcome: Kabir has just joined by invitation, to replay the welcome celebration.
   const who = params.has("welcome") ? users[3] : users[0];
   if (params.has("welcome")) localStorage.setItem(STORAGE_KEYS.welcomePending, who.uid);
+  // ?founded: someone new, invited nowhere, signs in from the sign-in screen and creates their own
+  // family vault through the real completeSignIn, to replay the "vault created" scene.
+  if (params.has("founded")) {
+    authState.popupUser = { uid: "isha", email: "isha@example.com", displayName: "Isha Menon", photoURL: null };
+    return;
+  }
   authState.popupUser = who;
   // ?login starts signed out, to see the sign-in screen.
   if (!params.has("login")) authControl.setUser(who);

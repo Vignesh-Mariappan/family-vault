@@ -166,6 +166,7 @@ const completeSignIn = async (user: User, invitedEmail: string | null = null): P
   await setDoc(userRef, newUserRecord(user, email, UserRole.Admin, familyId));
   const family: FamilyDoc = { createdBy: user.uid, members: [user.uid], invites: [] };
   await setDoc(doc(db, "families", familyId), family);
+  markWelcome(user.uid, "create"); // the one-time "your vault is ready" scene (Layout)
 };
 
 export const logout = async () => {
