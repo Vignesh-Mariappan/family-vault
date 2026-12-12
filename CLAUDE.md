@@ -77,7 +77,7 @@ Dependency direction: `features → hooks → stores → lib`, and `features →
 * List items are `memo` components with stable props. Pass ids/items to callbacks instead of creating closures per row.
 * Use `useId()` for form ids: two drawers on one page must not share `id="password"`.
 * Animations: import `m` from `framer-motion`, never `motion`. `LazyMotion strict` in `App` throws if you use `motion`, because `motion` pulls in the full feature bundle.
-* Heavy or rare code is loaded on demand: Cloud Storage (`lib/firebaseStorage`), jszip/file-saver (`lib/download`), pdf-lib (compression worker), the document viewer and pdf.js (`lib/pdf`), the scanner (mobile only), routes other than Login/Home.
+* Heavy or rare code is loaded on demand: Cloud Storage (`lib/firebaseStorage`), pdf-lib (compression worker), the document viewer and pdf.js (`lib/pdf`), the scanner (mobile only), routes other than Login/Home.
 
 ### Conventions
 

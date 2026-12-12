@@ -1,10 +1,9 @@
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { downloadDocumentAsZip } from "@/lib/download";
 import { canShareFiles } from "@/lib/share";
 import type { StoredDocument } from "@/types";
-import { CloudDownload, Eye, House, Loader2, Pencil, Trash2 } from "lucide-react";
+import { Eye, House, Loader2, Pencil, Trash2 } from "lucide-react";
 import { lazy, memo, Suspense, useState } from "react";
 import { cn } from "@/lib/utils";
 import { ShareDocumentDialog } from "./ShareDocumentDialog";
@@ -28,7 +27,7 @@ export interface DocumentActionHandlers {
 }
 
 /**
- * View (full-screen viewer) / Edit / Download / Share / Delete buttons for one document, shared by every
+ * View (full-screen viewer) / Edit / Move / Share / Delete buttons for one document, shared by every
  * view. Memoized: with stable handlers, a row re-renders only when its own
  * document (or the app-wide edit state) changes.
  */
@@ -111,21 +110,6 @@ export const DocumentActions = memo(function DocumentActions({
           </TooltipContent>
         </Tooltip>
       )}
-
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            className={ACTION}
-            size="icon"
-            aria-label="Download as zip"
-            onClick={() => downloadDocumentAsZip(document)}
-          >
-            <CloudDownload className="h-4 w-4" />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent><p>Download as zip</p></TooltipContent>
-      </Tooltip>
 
       {/* Anyone who can see a document can download it, so anyone may share it too. */}
       {canShareFiles() && <ShareDocumentDialog document={document} className={ACTION} />}

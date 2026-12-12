@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, CloudDownload, Download, FileImage, FileQuestion, FileText, FileWarning, Loader2, Minus, Plus, RotateCw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FileImage, FileQuestion, FileText, FileWarning, Loader2, Minus, Plus, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { downloadDocumentAsZip, downloadFile } from "@/lib/download";
+import { downloadFile } from "@/lib/download";
 import { formatBytes } from "@/lib/format";
 import { canShareFiles } from "@/lib/share";
 import { cn } from "@/lib/utils";
@@ -144,14 +144,6 @@ function ViewerBody({ document }: { document: StoredDocument }) {
         </div>
         {current && <BarButton label="Download file" onClick={download} icon={<Download className="h-4 w-4" />} />}
         {current && canShareFiles() && <ShareDocumentDialog document={document} className={BAR_BUTTON} initialUrl={current.url} />}
-        {files.length > 1 && (
-          <BarButton
-            label="Download all as zip"
-            onClick={() => void downloadDocumentAsZip(document)}
-            icon={<CloudDownload className="h-4 w-4" />}
-            className="hidden sm:inline-flex"
-          />
-        )}
         <DialogClose asChild>
           <Button variant="ghost" size="icon" className={BAR_BUTTON} aria-label="Close viewer">
             <X className="h-4 w-4" />

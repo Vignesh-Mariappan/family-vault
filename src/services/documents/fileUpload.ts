@@ -43,9 +43,9 @@ export const trackUpload = async <T>(work: () => Promise<T>): Promise<T> => {
 
 
 /** Two files in one document can share a name (e.g. scan.png and scan.jpg both
- *  become scan.jpg after compression): suffix duplicates so neither is
- *  overwritten and both survive "Download as zip". Case-insensitive, since
- *  zip tools on Windows and macOS are. */
+ *  become scan.jpg after compression): suffix duplicates so neither overwrites
+ *  the other in Storage. Case-insensitive, since Windows and macOS file
+ *  systems are, and that's where they end up when downloaded. */
 export const uniqueName = (name: string, taken: Set<string>) => {
   let candidate = name;
   const dot = name.lastIndexOf(".");
