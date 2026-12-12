@@ -35,6 +35,7 @@ const setPath = (target: Record<string, unknown>, dotted: string, value: unknown
 };
 
 const makeDeps = (docs: Docs = seed()) => {
+  let attempts = 0;
   const objects = new Set(
     Object.values(docs).flatMap((d) =>
       Object.values((d.documents ?? {}) as Record<string, { files: { path?: string; url?: string }[] }[]>).flatMap((l) =>
@@ -65,6 +66,7 @@ const makeDeps = (docs: Docs = seed()) => {
       objects.add(to);
     }),
     deleteFile: vi.fn(async (path: string) => void objects.delete(path)),
+    newAttemptId: vi.fn(() => `a000000${++attempts}`),
     now: () => "2026-12-11T00:00:00.000Z",
   };
   return { deps, docs, objects };
@@ -86,11 +88,13 @@ describe("POST /api/household move", () => {
     expect(docsIn(docs, "users/maya", "HOME")).toEqual([]);
     const [moved] = docsIn(docs, "households/raman", "HOME");
     expect(moved).toMatchObject({ id: "d1", title: "Deed", updatedAt: "2026-12-11T00:00:00.000Z" });
-    expect(moved.files.map((f) => f.path)).toEqual(["household/raman/HOME/d1/deed.pdf", "household/raman/HOME/d1/map.jpg"]);
+    expect(moved.files.map((f) => f.path)).toEqual(["household/raman/HOME/d1/a0000001_deed.pdf", "household/raman/HOME/d1/a0000001_map.jpg"]);
     // Paths only: the moved record holds no download URL.
     expect(moved.files.some((f) => "url" in f)).toBe(false);
     expect(objects.has("documents/maya/HOME/d1/deed.pdf")).toBe(false);
-    expect(objects.has("household/raman/HOME/d1/deed.pdf")).toBe(true);
+    expect(objects.has("household/raman/HOME/d1/a0000001_deed.pdf")).toBe(true);
+    // The record keeps the files' own names.
+    expect(moved.files.map((f) => f.name)).toEqual(["deed.pdf", "map.jpg"]);
     // Other categories are untouched.
     expect(docsIn(docs, "users/maya", "c_car")).toHaveLength(1);
   });
@@ -240,7 +244,7 @@ describe("POST /api/household move", () => {
     ] as DocList[number]["files"];
     const { deps } = makeDeps(docs);
     await handleHousehold(post(move("HOME", "d1", "HOME")), ENV, deps);
-    expect(vi.mocked(deps.copyFile).mock.calls.map((c) => c[1])).toEqual(["household/raman/HOME/d1/scan.pdf", "household/raman/HOME/d1/2_scan.pdf"]);
+    expect(vi.mocked(deps.copyFile).mock.calls.map((c) => c[1])).toEqual(["household/raman/HOME/d1/a0000001_scan.pdf", "household/raman/HOME/d1/a0000001_2_scan.pdf"]);
   });
 });
 
@@ -253,7 +257,29 @@ describe("POST /api/household move: paths", () => {
     const { deps } = makeDeps(docs);
     expect((await handleHousehold(post(move("HOME", "d1", "HOME")), ENV, deps)).status).toBe(200);
     const [moved] = docsIn(docs, "households/raman", "HOME");
-    expect(moved.files).toEqual([{ name: "deed.pdf", path: "household/raman/HOME/d1/deed.pdf", type: "application/pdf", size: 10 }]);
+    expect(moved.files).toEqual([{ name: "deed.pdf", path: "household/raman/HOME/d1/a0000001_deed.pdf", type: "application/pdf", size: 10 }]);
+  });
+
+  it("a second attempt at the same move never deletes what the first one committed", async () => {
+    // Two tabs (or a double tap): B plans while the document is still Maya's,
+    // then A finishes (copies, commits, deletes the originals) before B's first
+    // copy, which fails. B's cleanup must only remove B's own objects.
+    const { deps, docs, objects } = makeDeps();
+    const copy = deps.copyFile;
+    let ranA = false;
+    deps.copyFile = vi.fn(async (from: string, to: string, env: HouseholdEnv) => {
+      if (!ranA) {
+        ranA = true;
+        expect((await handleHousehold(post(move("HOME", "d1", "HOME")), ENV, deps)).status).toBe(200);
+      }
+      return copy(from, to, env);
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const b = await handleHousehold(post(move("HOME", "d1", "HOME")), ENV, deps);
+    expect(b.status).toBe(500);
+    const [moved] = docsIn(docs, "households/raman", "HOME");
+    expect(moved.files.map((f) => f.path)).toEqual(["household/raman/HOME/d1/a0000002_deed.pdf", "household/raman/HOME/d1/a0000002_map.jpg"]);
+    for (const f of moved.files) expect(objects.has(f.path!)).toBe(true);
   });
 
   it("refuses a path that climbs out of the caller's folder", async () => {
@@ -284,7 +310,7 @@ describe("planMove / commitMove", () => {
     const docs = seed();
     const req = { category: "HOME", documentId: "d1", toCategory: "HOME" };
     const first = recorder(docs);
-    const plan = await planMove(first.tx, "maya", req, fromUrl);
+    const plan = await planMove(first.tx, "maya", req, fromUrl, "a0000001");
     expect(plan.ok).toBe(true);
     expect(first.order.every((o) => o.startsWith("get"))).toBe(true);
     const second = recorder(docs);

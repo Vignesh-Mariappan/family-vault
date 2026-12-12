@@ -36,6 +36,7 @@ const deps: HouseholdDeps = {
     storageControl.objects.set(to, { ...object, token: crypto.randomUUID() });
   },
   deleteFile: async (path) => void storageControl.objects.delete(path),
+  newAttemptId: () => crypto.randomUUID().slice(0, 8),
   now: () => new Date().toISOString(),
 };
 

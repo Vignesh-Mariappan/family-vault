@@ -38,13 +38,15 @@ const deps: MembershipDeps = {
   transaction: (_env, work) => runFakeTransaction(work),
   newFamilyId: () => `fam_${crypto.randomUUID().slice(0, 8)}`,
   sendMail: async () => {},
-  setDownloadToken: async (path, token) => {
+  setDownloadToken: async (path, token, mark) => {
     const object = storageControl.objects.get(path);
     if (!object) return false;
     object.token = token;
+    object.mark = mark;
     return true;
   },
-  listFiles: async (prefix) => [...storageControl.objects.keys()].filter((path) => path.startsWith(prefix)),
+  listFiles: async (prefix) =>
+    [...storageControl.objects.entries()].filter(([path]) => path.startsWith(prefix)).map(([path, o]) => ({ path, ...(o.mark && { mark: o.mark }) })),
   newToken: () => crypto.randomUUID(),
   deleteFiles: async (prefix) => {
     for (const path of [...storageControl.objects.keys()]) if (path.startsWith(prefix)) storageControl.objects.delete(path);

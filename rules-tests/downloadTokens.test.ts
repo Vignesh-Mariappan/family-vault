@@ -4,7 +4,7 @@ import { initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/
 import { getDownloadURL, ref, uploadBytes, type FirebaseStorage } from "firebase/storage";
 import { deleteApp, initializeApp, type App } from "firebase-admin/app";
 import { getStorage } from "firebase-admin/storage";
-import { replaceDownloadToken } from "../api/membership";
+import { REVOCATION_MARK, replaceDownloadToken } from "../api/membership";
 
 /*
  * Download URLs carry a token and bypass security rules. Removing a member
@@ -66,6 +66,14 @@ describe("replacing a file's download token (Admin SDK)", () => {
     const res = await fetch(newUrl);
     expect(res.status).toBe(200);
     expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([7, 7, 7]);
+  });
+
+  it("marks the object with the revocation id, and listing returns the mark (how a resumed run skips done files)", async () => {
+    const oldUrl = await uploadWithLink();
+    const bucket = getStorage(admin).bucket(decodeURIComponent(new URL(oldUrl).pathname.split("/")[3]));
+    expect(await replaceDownloadToken(bucket.file(PATH), "t2", "rev-42")).toBe(true);
+    const [files] = await bucket.getFiles({ prefix: "documents/arjun/" });
+    expect(files.find((f) => f.name === PATH)?.metadata.metadata?.[REVOCATION_MARK]).toBe("rev-42");
   });
 
   it("reports a missing file instead of failing", async () => {

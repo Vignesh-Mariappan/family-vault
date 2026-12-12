@@ -278,7 +278,8 @@ const URL_PREFIX = "https://firebasestorage.googleapis.com/v0/b/fake-bucket/o/";
  * object (it makes one on upload and on any allowed read of an object with
  * none); a download URL works only with the current one.
  */
-const objects = new Map<string, { size: number; type: string; token?: string }>();
+/** `mark`: the link revocation (api/membership.ts) that last renewed the token. */
+const objects = new Map<string, { size: number; type: string; token?: string; mark?: string }>();
 
 export const storageControl = {
   /** Return true to make the upload of this path fail. */

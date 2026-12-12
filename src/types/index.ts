@@ -140,6 +140,11 @@ export interface FamilyDoc {
   invites: string[];
   /** Set by an Admin; unset means "<Admin>'s Family" (familyDisplayName). */
   name?: string;
+  /**
+   * Server-only (api/membership.ts): after a remove or leave, the folders whose
+   * download tokens are still being replaced. Null or unset once done.
+   */
+  linkRevocation?: { id: string; folders: string[] } | null;
 }
 
 /** The public part of a user record that other family members see. */

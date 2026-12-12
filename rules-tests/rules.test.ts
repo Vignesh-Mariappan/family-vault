@@ -300,6 +300,19 @@ describe("families/{id}", () => {
     await assertFails(updateDoc(doc(as("zed").db, "families/raman"), { invites: arrayUnion("eve@example.com") }));
   });
 
+  it("linkRevocation is server-only: no client, not even an Admin, sets or clears it", async () => {
+    const fam = doc(as("maya").db, "families/raman");
+    await assertFails(updateDoc(fam, { linkRevocation: null }));
+    await assertFails(updateDoc(fam, { linkRevocation: { id: "x", folders: [] } }));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, "families/raman"), { linkRevocation: { id: "r1", folders: ["documents/arjun/"] } });
+    });
+    await assertFails(updateDoc(fam, { linkRevocation: deleteField() }));
+    // Everyday Admin edits still work while it's set, and members can read it.
+    await assertSucceeds(updateDoc(fam, { invites: arrayUnion("eve@example.com") }));
+    await assertSucceeds(getDoc(doc(as("arjun").db, "families/raman")));
+  });
+
   it("the Admin names the family, renames it and resets it to the default", async () => {
     const fam = doc(as("maya").db, "families/raman");
     await assertSucceeds(updateDoc(fam, { name: "The Ramans" }));

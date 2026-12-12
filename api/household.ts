@@ -51,6 +51,8 @@ export interface HouseholdDeps {
   copyFile: (from: string, to: string, env: HouseholdEnv) => Promise<void>;
   /** Deletes a Storage object; a missing one is fine. */
   deleteFile: (path: string, env: HouseholdEnv) => Promise<void>;
+  /** A random id for one move attempt (its copies' object names start with it). */
+  newAttemptId: () => string;
   now: () => string;
 }
 
@@ -98,13 +100,24 @@ export type MovePlan =
       ok: true;
       familyId: string;
       document: StoredDocument;
-      /** Each file's current and new Storage path, in order. */
-      copies: { from: string; to: string }[];
+      /**
+       * Each file's current and new Storage path, and its name in the record,
+       * in order. Every `to` starts with this attempt's id, so two attempts at
+       * the same move never write (or clean up) each other's objects.
+       */
+      copies: { from: string; to: string; name: string }[];
     }
   | Refusal;
 
 /** Step 1: may this document move, and where do its files go? Reads only. */
-export async function planMove(tx: Tx, callerUid: string, request: MoveRequest, pathFromUrl: (url: string) => string | null): Promise<MovePlan> {
+export async function planMove(
+  tx: Tx,
+  callerUid: string,
+  request: MoveRequest,
+  pathFromUrl: (url: string) => string | null,
+  attemptId: string
+): Promise<MovePlan> {
+  if (!/^[0-9a-f]{8}$/.test(attemptId)) throw new Error("bad attempt id");
   const caller = await tx.get(`users/${callerUid}`);
   const familyId = str(caller, "familyId");
   if (!caller || !familyId) return refuse(403, "not_in_family");
@@ -118,7 +131,7 @@ export async function planMove(tx: Tx, callerUid: string, request: MoveRequest, 
   if (!categoryExists(household, request.toCategory)) return refuse(400, "invalid_category");
   if (list(household, request.toCategory).some((d) => d.id === request.documentId)) return refuse(409, "already_there");
 
-  const copies: { from: string; to: string }[] = [];
+  const copies: { from: string; to: string; name: string }[] = [];
   const taken = new Set<string>();
   for (const from of filePaths(document, pathFromUrl)) {
     // Only the caller's own files: never copy someone else's into the Household.
@@ -127,7 +140,7 @@ export async function planMove(tx: Tx, callerUid: string, request: MoveRequest, 
     let unique = name;
     for (let n = 2; taken.has(unique.toLowerCase()); n++) unique = `${n}_${name}`;
     taken.add(unique.toLowerCase());
-    copies.push({ from, to: `household/${familyId}/${request.toCategory}/${request.documentId}/${unique}` });
+    copies.push({ from, to: `household/${familyId}/${request.toCategory}/${request.documentId}/${attemptId}_${unique}`, name: unique });
   }
   if (!copies.length) return refuse(409, "cannot_move");
   return { ok: true, familyId, document, copies };
@@ -167,7 +180,7 @@ export async function commitMove(
     ...current,
     files: (current.files ?? []).map((f, i) => ({
       ...Object.fromEntries(Object.entries(f).filter(([key]) => key !== "url")),
-      name: plan.copies[i].to.split("/").pop(),
+      name: plan.copies[i].name,
       path: plan.copies[i].to,
     })),
     updatedAt: now,
@@ -206,7 +219,8 @@ export async function handleHousehold(request: Request, env: HouseholdEnv, deps:
 
   let plan: MovePlan;
   try {
-    plan = await deps.transaction(env, (tx) => planMove(tx, callerUid, move, (url) => deps.pathFromUrl(url, env)));
+    const attemptId = deps.newAttemptId();
+    plan = await deps.transaction(env, (tx) => planMove(tx, callerUid, move, (url) => deps.pathFromUrl(url, env), attemptId));
   } catch (error) {
     console.error("household: checking the move failed", error);
     return json(500, { error: "failed" });
@@ -222,6 +236,7 @@ export async function handleHousehold(request: Request, env: HouseholdEnv, deps:
   try {
     for (const { from, to } of plan.copies) {
       // Recorded first: a copy that fails partway can still leave an object behind.
+      // Safe to delete on failure: `to` is unique to this attempt (see planMove).
       copied.push(to);
       await deps.copyFile(from, to, env);
     }
@@ -312,6 +327,8 @@ const defaultDeps: HouseholdDeps = {
     await copy.setMetadata({ metadata: { firebaseStorageDownloadTokens: null } });
     await copy.setMetadata({ metadata: { firebaseStorageDownloadTokens: crypto.randomUUID() } });
   },
+
+  newAttemptId: () => crypto.randomUUID().slice(0, 8),
 
   async deleteFile(path, env) {
     await (await bucketOf(env)).file(path).delete({ ignoreNotFound: true });

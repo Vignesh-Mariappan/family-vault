@@ -7,6 +7,7 @@ import {
   planPromotion,
   planRemoval,
   planVaultDeletion,
+  REVOKE_BUDGET_MS,
   type MailMessage,
   type MembershipDeps,
   type MembershipEnv,
@@ -68,6 +69,10 @@ const makeDeps = (docs: Docs = seed()) => {
     )
   );
   let counter = 0;
+  /** The revocation that last renewed each object's token. */
+  const marks = new Map<string, string>();
+  /** The clock revocation reads; tests move it forward. */
+  const now = { value: 0 };
   const deletedAccounts: string[] = [];
   const deps: MembershipDeps = {
     verifyIdToken: vi.fn(async (token: string) => {
@@ -89,18 +94,22 @@ const makeDeps = (docs: Docs = seed()) => {
     newFamilyId: () => "fam_new",
     sendMail: vi.fn(async (m: MailMessage) => void sent.push(m)),
     newToken: () => `new${++counter}`,
-    setDownloadToken: vi.fn(async (path: string, token: string) => {
+    setDownloadToken: vi.fn(async (path: string, token: string, mark: string) => {
       if (!tokens.has(path)) return false;
       tokens.set(path, token);
+      marks.set(path, mark);
       return true;
     }),
-    listFiles: vi.fn(async (prefix: string) => [...tokens.keys()].filter((path) => path.startsWith(prefix))),
+    listFiles: vi.fn(async (prefix: string) =>
+      [...tokens.keys()].filter((path) => path.startsWith(prefix)).map((path) => ({ path, ...(marks.has(path) && { mark: marks.get(path) }) }))
+    ),
+    clock: () => now.value,
     deleteFiles: vi.fn(async (prefix: string) => {
       for (const path of [...tokens.keys()]) if (path.startsWith(prefix)) tokens.delete(path);
     }),
     deleteAuthUser: vi.fn(async (uid: string) => void deletedAccounts.push(uid)),
   };
-  return { deps, docs, sent, tokens, deletedAccounts };
+  return { deps, docs, sent, tokens, marks, now, deletedAccounts };
 };
 
 const post = (body: unknown, token: string | null = "token:maya") =>
@@ -224,7 +233,7 @@ describe("planRemoval", () => {
       update: (p) => void order.push(`update ${p}`),
       delete: (p) => void order.push(`delete ${p}`),
     };
-    await planRemoval(tx, "maya", "arjun", "fam_new");
+    await planRemoval(tx, "maya", "arjun", "fam_new", "rev1");
     const firstWrite = order.findIndex((o) => !o.startsWith("get"));
     expect(order.slice(firstWrite).every((o) => !o.startsWith("get"))).toBe(true);
   });
@@ -299,9 +308,9 @@ describe("revoking old file links on removal", () => {
   it("a file deleted between listing and revoking is fine", async () => {
     const { deps, tokens } = makeDeps();
     const set = deps.setDownloadToken;
-    deps.setDownloadToken = vi.fn(async (path, token, env) => {
+    deps.setDownloadToken = vi.fn(async (path, token, mark, env) => {
       if (path.endsWith("map.jpg")) tokens.delete(path);
-      return set(path, token, env);
+      return set(path, token, mark, env);
     });
     const res = await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
     expect((await res.json()).linksRevoked).toBe(true);
@@ -310,9 +319,9 @@ describe("revoking old file links on removal", () => {
   it("one failed file doesn't stop the others, and the response says so", async () => {
     const { deps, docs, tokens } = makeDeps();
     const set = deps.setDownloadToken;
-    deps.setDownloadToken = vi.fn(async (path, token, env) => {
+    deps.setDownloadToken = vi.fn(async (path, token, mark, env) => {
       if (path.endsWith("deed.pdf")) throw new Error("storage down");
-      return set(path, token, env);
+      return set(path, token, mark, env);
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
     const res = await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
@@ -335,6 +344,76 @@ describe("revoking old file links on removal", () => {
     expect((await res.json()).linksRevoked).toBe(false);
     expect(tokens.get("documents/arjun/PERSONAL/d1/passport.pdf")).not.toBe("old");
     expect(tokens.get("household/raman/HOME/h1/boiler.pdf")).not.toBe("old");
+  });
+
+  it("records the work on the family, and clears it once every object is done", async () => {
+    const { deps, docs } = makeDeps();
+    const set = deps.setDownloadToken;
+    let pendingDuringRun: unknown;
+    deps.setDownloadToken = vi.fn(async (path, token, mark, env) => {
+      pendingDuringRun ??= structuredClone(docs["families/raman"].linkRevocation);
+      return set(path, token, mark, env);
+    });
+    await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
+    expect(pendingDuringRun).toEqual({
+      id: expect.any(String),
+      folders: ["documents/maya/", "documents/arjun/", "documents/leela/", "documents/ghost/", "household/raman/"],
+    });
+    expect(docs["families/raman"].linkRevocation).toBeNull();
+  });
+
+  it("stops before the time limit, says so, and an Admin finishes it later without redoing what was done", async () => {
+    const { deps, docs, tokens, now } = makeDeps();
+    for (let i = 0; i < 40; i++) tokens.set(`household/raman/HOME/big/${i}.pdf`, "old");
+    const set = deps.setDownloadToken;
+    deps.setDownloadToken = vi.fn(async (path, token, mark, env) => {
+      now.value += REVOKE_BUDGET_MS / 10; // slow storage: ten objects fit in the budget
+      return set(path, token, mark, env);
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const res = await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
+    // The removal stands, and the response arrives in time to warn the Admin.
+    expect(await res.json()).toEqual({ removed: true, emailed: true, linksRevoked: false });
+    expect(docs["users/arjun"]).toMatchObject({ familyId: "fam_new" });
+    const pending = docs["families/raman"].linkRevocation as { id: string };
+    expect(pending.id).toEqual(expect.any(String));
+    const doneFirst = [...tokens.values()].filter((t) => t !== "old").length;
+    expect(doneFirst).toBeGreaterThan(0);
+    expect(doneFirst).toBeLessThan(tokens.size);
+
+    // Later: Maya finishes it. Objects already done aren't touched again.
+    vi.mocked(deps.setDownloadToken).mockClear();
+    deps.setDownloadToken = vi.fn(set);
+    const resumed = await handleMembership(post({ action: "revoke-links" }), ENV, deps);
+    expect(await resumed.json()).toEqual({ linksRevoked: true });
+    expect(deps.setDownloadToken).toHaveBeenCalledTimes(tokens.size - doneFirst - 2); // zed's two files aren't the family's
+    for (const [path, token] of tokens) if (!path.includes("zed") && !path.includes("/other/")) expect(token).not.toBe("old");
+    expect(docs["families/raman"].linkRevocation).toBeNull();
+  });
+
+  it("a second removal while one is unfinished keeps the first one's folders", async () => {
+    const { deps, docs } = makeDeps();
+    docs["families/raman"].linkRevocation = { id: "earlier", folders: ["documents/someone-gone/"] };
+    deps.listFiles = vi.fn(async () => {
+      throw new Error("storage down");
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await handleMembership(post({ action: "remove", uid: "arjun" }), ENV, deps);
+    const pending = docs["families/raman"].linkRevocation as { id: string; folders: string[] };
+    expect(pending.id).not.toBe("earlier");
+    expect(pending.folders).toContain("documents/someone-gone/");
+    expect(pending.folders).toContain("documents/arjun/");
+  });
+
+  it("revoke-links: nothing pending is a quick yes; only an Admin of the family may run it", async () => {
+    const { deps } = makeDeps();
+    expect(await (await handleMembership(post({ action: "revoke-links" }), ENV, deps)).json()).toEqual({ linksRevoked: true });
+    expect(deps.listFiles).not.toHaveBeenCalled();
+    const member = await handleMembership(post({ action: "revoke-links" }, "token:arjun"), ENV, deps);
+    expect(member.status).toBe(403);
+    const stranger = await handleMembership(post({ action: "revoke-links" }, "token:nobody"), ENV, deps);
+    expect(stranger.status).toBe(403);
   });
 
   it("can't revoke without the bucket configured, and says so", async () => {
@@ -477,7 +556,7 @@ describe("leave", () => {
 
   it("reads before writing", async () => {
     const { tx, readsComeFirst } = recordingTx(seed());
-    expect((await planLeave(tx, "arjun", "fam_new")).ok).toBe(true);
+    expect((await planLeave(tx, "arjun", "fam_new", "rev1")).ok).toBe(true);
     expect(readsComeFirst()).toBe(true);
   });
 });

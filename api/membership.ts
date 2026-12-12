@@ -12,6 +12,8 @@
  *  - promote { uid }  An Admin makes a Member an Admin.
  *  - leave            A member moves to a vault of their own, the same way.
  *                     The last Admin can't leave: they promote someone first.
+ *  - revoke-links     An Admin finishes switching off old file links after a
+ *                     remove or leave that ran out of time (see below).
  *  - delete-vault     Someone alone in their family deletes it for good: their
  *                     files, records (password vault included), the Household
  *                     and their sign-in account.
@@ -29,6 +31,14 @@
  * whose link they had seen or made, and the family could keep opening
  * theirs. The app itself never uses download URLs: records hold Storage
  * paths, read through the SDK under the rules.
+ *
+ * Revocation is resumable. The remove/leave transaction records the work on
+ * the family (`linkRevocation: { id, folders }`, server-only: the rules let
+ * no client write it). Each object done is marked with that id, so a later
+ * run skips it. A run stops starting new objects after REVOKE_BUDGET_MS, so
+ * it answers before the function's time limit; then `linksRevoked: false`,
+ * and any Admin of the family can finish with `revoke-links`. A run that
+ * gets through every folder clears `linkRevocation`.
  *
  * Self-contained on purpose: the package is ESM, and a relative import in a
  * function file can fail to resolve at runtime (see api/firebase-auth.ts).
@@ -70,10 +80,15 @@ export interface MembershipDeps {
   transaction: <T>(env: MembershipEnv, work: (tx: Tx) => Promise<T>) => Promise<T>;
   newFamilyId: () => string;
   sendMail: (message: MailMessage, env: MembershipEnv) => Promise<void>;
-  /** Replaces a Storage object's download token(s) with `token`. Resolves false if the object no longer exists. */
-  setDownloadToken: (path: string, token: string, env: MembershipEnv) => Promise<boolean>;
-  /** Paths of every Storage object under `prefix`. */
-  listFiles: (prefix: string, env: MembershipEnv) => Promise<string[]>;
+  /**
+   * Replaces a Storage object's download token(s) with `token` and marks it
+   * as done by revocation `mark`. Resolves false if the object no longer exists.
+   */
+  setDownloadToken: (path: string, token: string, mark: string, env: MembershipEnv) => Promise<boolean>;
+  /** Every Storage object under `prefix`, with the revocation that last renewed its token, if any. */
+  listFiles: (prefix: string, env: MembershipEnv) => Promise<{ path: string; mark?: string }[]>;
+  /** Milliseconds, for the time budget (Date.now). */
+  clock?: () => number;
   newToken: () => string;
   /** Deletes every Storage object under `prefix`. */
   deleteFiles: (prefix: string, env: MembershipEnv) => Promise<void>;
@@ -100,14 +115,39 @@ export type Removal =
       familyId: string;
       /** Everyone who was in the family, the removed member included: their file links get revoked. */
       formerMembers: string[];
+      /** The link revocation now pending on the family. */
+      revocation: LinkRevocation;
     }
   | { ok: false; status: number; error: string };
+
+/** Work recorded on families/{id}.linkRevocation until every object in `folders` got a new token. */
+export interface LinkRevocation {
+  id: string;
+  /** With trailing slashes. */
+  folders: string[];
+}
+
+const pendingRevocation = (family: Data | null): LinkRevocation | null => {
+  const r = family?.linkRevocation as { id?: unknown; folders?: unknown } | null | undefined;
+  return r && typeof r.id === "string" && Array.isArray(r.folders) && r.folders.every((f) => typeof f === "string")
+    ? { id: r.id, folders: r.folders as string[] }
+    : null;
+};
+
+/**
+ * The revocation to record for these folders: a new id, and the folders of a
+ * revocation that is still unfinished too (so none is dropped).
+ */
+const nextRevocation = (family: Data | null, folders: string[], id: string): LinkRevocation => ({
+  id,
+  folders: [...new Set([...folders, ...(pendingRevocation(family)?.folders ?? [])])],
+});
 
 /**
  * Checks the rules and queues the writes on `tx`. Reads come first, as
  * Firestore transactions require.
  */
-export async function planRemoval(tx: Tx, callerUid: string, targetUid: string, newFamilyId: string): Promise<Removal> {
+export async function planRemoval(tx: Tx, callerUid: string, targetUid: string, newFamilyId: string, revocationId: string): Promise<Removal> {
   if (targetUid === callerUid) return { ok: false, status: 400, error: "cannot_remove_self" };
 
   const caller = await tx.get(`users/${callerUid}`);
@@ -123,7 +163,8 @@ export async function planRemoval(tx: Tx, callerUid: string, targetUid: string, 
   if (target && str(target, "familyId") === familyId && str(target, "role") === "Admin")
     return { ok: false, status: 403, error: "cannot_remove_admin" };
 
-  tx.update(`families/${familyId}`, { members: members.filter((m) => m !== targetUid) });
+  const revocation = nextRevocation(family, familyFolders(familyId, members), revocationId);
+  tx.update(`families/${familyId}`, { members: members.filter((m) => m !== targetUid), linkRevocation: revocation });
 
   // A uid left behind without a record (e.g. deleted by hand in the console) is just dropped.
   const hasRecord = !!target && str(target, "familyId") === familyId;
@@ -139,6 +180,7 @@ export async function planRemoval(tx: Tx, callerUid: string, targetUid: string, 
     familyId,
     formerMembers: members,
     newFamilyId: hasRecord ? newFamilyId : null,
+    revocation,
   };
 }
 
@@ -150,6 +192,7 @@ const refuse = (status: number, error: string): Refusal => ({ ok: false, status,
 
 interface Membership {
   caller: Data;
+  family: Data | null;
   familyId: string;
   members: string[];
   /** The other members who still have a record in this family (a uid left behind without one doesn't count). */
@@ -161,7 +204,8 @@ async function readMembership(tx: Tx, callerUid: string): Promise<Membership | n
   const caller = await tx.get(`users/${callerUid}`);
   const familyId = str(caller, "familyId");
   if (!caller || !familyId) return null;
-  const members = memberList(await tx.get(`families/${familyId}`));
+  const family = await tx.get(`families/${familyId}`);
+  const members = memberList(family);
   if (!members.includes(callerUid)) return null;
   const others: Membership["others"] = [];
   for (const uid of members) {
@@ -169,7 +213,7 @@ async function readMembership(tx: Tx, callerUid: string): Promise<Membership | n
     const data = await tx.get(`users/${uid}`);
     if (data && str(data, "familyId") === familyId) others.push({ uid, data });
   }
-  return { caller, familyId, members, others };
+  return { caller, family, familyId, members, others };
 }
 
 export type Promotion = { ok: true; promoted: string } | Refusal;
@@ -191,7 +235,7 @@ export async function planPromotion(tx: Tx, callerUid: string, targetUid: string
   return { ok: true, promoted: targetUid };
 }
 
-export type Leave = { ok: true; newFamilyId: string; familyId: string; formerMembers: string[] } | Refusal;
+export type Leave = { ok: true; newFamilyId: string; familyId: string; formerMembers: string[]; revocation: LinkRevocation } | Refusal;
 
 /**
  * The caller leaves their family for a vault of their own, keeping what they
@@ -199,16 +243,26 @@ export type Leave = { ok: true; newFamilyId: string; familyId: string; formerMem
  * and the last Admin must make someone else an Admin first, so a family is
  * never left without one.
  */
-export async function planLeave(tx: Tx, callerUid: string, newFamilyId: string): Promise<Leave> {
+export async function planLeave(tx: Tx, callerUid: string, newFamilyId: string, revocationId: string): Promise<Leave> {
   const m = await readMembership(tx, callerUid);
   if (!m) return refuse(404, "no_family");
   if (!m.others.length) return refuse(409, "alone");
   if (str(m.caller, "role") === "Admin" && !m.others.some((o) => str(o.data, "role") === "Admin")) return refuse(409, "last_admin");
 
-  tx.update(`families/${m.familyId}`, { members: m.members.filter((uid) => uid !== callerUid) });
+  const revocation = nextRevocation(m.family, familyFolders(m.familyId, m.members), revocationId);
+  tx.update(`families/${m.familyId}`, { members: m.members.filter((uid) => uid !== callerUid), linkRevocation: revocation });
   tx.set(`families/${newFamilyId}`, { createdBy: callerUid, members: [callerUid], invites: [] });
   tx.update(`users/${callerUid}`, { familyId: newFamilyId, role: "Admin" });
-  return { ok: true, newFamilyId, familyId: m.familyId, formerMembers: m.members };
+  return { ok: true, newFamilyId, familyId: m.familyId, formerMembers: m.members, revocation };
+}
+
+export type ResumeRevocation = { ok: true; familyId: string; revocation: LinkRevocation | null } | Refusal;
+
+/** `revoke-links`: an Admin of a family whose link revocation didn't finish. Reads only. */
+export async function planResumeRevocation(tx: Tx, callerUid: string): Promise<ResumeRevocation> {
+  const m = await readMembership(tx, callerUid);
+  if (!m || str(m.caller, "role") !== "Admin") return refuse(403, "not_admin");
+  return { ok: true, familyId: m.familyId, revocation: pendingRevocation(m.family) };
 }
 
 export type VaultDeletion = { ok: true; familyId: string } | Refusal;
@@ -246,42 +300,80 @@ export const familyFolders = (familyId: string, uids: string[]): string[] => [
 ];
 
 /** Objects whose tokens are replaced at the same time. */
-const TOKEN_CONCURRENCY = 8;
+const TOKEN_CONCURRENCY = 24;
+/**
+ * No new object is started after this long, so the function answers well
+ * before its 60 s limit (vercel.json) even after listing and the email.
+ */
+export const REVOKE_BUDGET_MS = 40_000;
 
 /**
- * Every object in these folders gets a new download token that nobody is
- * given: download URLs made before (from an old record, or by anyone who was
- * allowed to read the file) stop working. Firebase keeps at least one token
- * per object, so tokens are replaced, not deleted. Records aren't touched:
- * they hold Storage paths, and the app reads files only through the SDK,
- * under the security rules. Every object is covered, including files no
- * record lists. Returns whether every object was done.
+ * Every object in the revocation's folders gets a new download token that
+ * nobody is given, and is marked with the revocation's id: download URLs made
+ * before (from an old record, or by anyone who was allowed to read the file)
+ * stop working. Firebase keeps at least one token per object, so tokens are
+ * replaced, not deleted. Records aren't touched: they hold Storage paths, and
+ * the app reads files only through the SDK, under the security rules. Every
+ * object is covered, including files no record lists.
+ *
+ * Objects already marked with this id are skipped, so a run that stopped
+ * (time budget, failure) picks up where it left off. Only a run that does
+ * every object clears the family's `linkRevocation` (if it's still this one).
+ * Returns whether that happened.
  */
-export async function revokeFileLinks(folders: string[], env: MembershipEnv, deps: MembershipDeps): Promise<boolean> {
+export async function revokeFileLinks(
+  familyId: string,
+  revocation: LinkRevocation,
+  env: MembershipEnv,
+  deps: MembershipDeps
+): Promise<boolean> {
   if (!env.VITE_FIREBASE_STORAGE_BUCKET?.trim()) return false;
+  const clock = deps.clock ?? Date.now;
+  const deadline = clock() + REVOKE_BUDGET_MS;
   let complete = true;
-  for (const folder of folders) {
+  for (const folder of revocation.folders) {
+    if (clock() >= deadline) {
+      complete = false;
+      break;
+    }
     try {
-      const paths = await deps.listFiles(folder, env);
+      const todo = (await deps.listFiles(folder, env)).filter((file) => file.mark !== revocation.id);
       let next = 0;
       const lane = async () => {
-        while (next < paths.length) {
-          const path = paths[next++];
+        while (next < todo.length) {
+          if (clock() >= deadline) {
+            complete = false;
+            return;
+          }
+          const { path } = todo[next++];
           try {
-            await deps.setDownloadToken(path, deps.newToken(), env); // false: deleted meanwhile, nothing to revoke
+            await deps.setDownloadToken(path, deps.newToken(), revocation.id, env); // false: deleted meanwhile, nothing to revoke
           } catch (error) {
             complete = false;
             console.error(`membership: replacing a download token under ${folder} failed`, error);
           }
         }
       };
-      await Promise.all(Array.from({ length: Math.min(TOKEN_CONCURRENCY, paths.length) }, lane));
+      await Promise.all(Array.from({ length: Math.min(TOKEN_CONCURRENCY, todo.length) }, lane));
     } catch (error) {
       complete = false;
       console.error(`membership: listing ${folder} failed`, error);
     }
   }
-  return complete;
+  if (!complete) {
+    console.warn(`membership: link revocation ${revocation.id} of family ${familyId} is unfinished; an Admin can finish it (revoke-links)`);
+    return false;
+  }
+  try {
+    await deps.transaction(env, async (tx) => {
+      const family = await tx.get(`families/${familyId}`);
+      if (family && pendingRevocation(family)?.id === revocation.id) tx.update(`families/${familyId}`, { linkRevocation: null });
+    });
+  } catch (error) {
+    // Every object is done; a leftover record only means the next run skips them all.
+    console.error("membership: clearing the finished link revocation failed", error);
+  }
+  return true;
 }
 
 // ------------------------------------------------------------- the email ---
@@ -352,7 +444,7 @@ export function buildRemovalEmail({ to, removedBy, link }: { to: string; removed
 
 // ------------------------------------------------------------- handler ---
 
-const ACTIONS = ["remove", "promote", "leave", "delete-vault"] as const;
+const ACTIONS = ["remove", "promote", "leave", "revoke-links", "delete-vault"] as const;
 type Action = (typeof ACTIONS)[number];
 const isAction = (value: unknown): value is Action => ACTIONS.includes(value as Action);
 
@@ -389,9 +481,15 @@ export async function handleMembership(request: Request, env: MembershipEnv, dep
         return result.ok ? json(200, { promoted: true }) : json(result.status, { error: result.error });
       }
       case "leave": {
-        const result = await deps.transaction(env, (tx) => planLeave(tx, callerUid, deps.newFamilyId()));
+        const result = await deps.transaction(env, (tx) => planLeave(tx, callerUid, deps.newFamilyId(), deps.newToken()));
         if (!result.ok) return json(result.status, { error: result.error });
-        return json(200, { left: true, linksRevoked: await revokeFileLinks(familyFolders(result.familyId, result.formerMembers), env, deps) });
+        return json(200, { left: true, linksRevoked: await revokeFileLinks(result.familyId, result.revocation, env, deps) });
+      }
+      case "revoke-links": {
+        const result = await deps.transaction(env, (tx) => planResumeRevocation(tx, callerUid));
+        if (!result.ok) return json(result.status, { error: result.error });
+        if (!result.revocation) return json(200, { linksRevoked: true });
+        return json(200, { linksRevoked: await revokeFileLinks(result.familyId, result.revocation, env, deps) });
       }
       case "delete-vault":
         return await deleteVault(callerUid, env, deps);
@@ -403,11 +501,11 @@ export async function handleMembership(request: Request, env: MembershipEnv, dep
 }
 
 async function remove(callerUid: string, targetUid: string, env: MembershipEnv, deps: MembershipDeps): Promise<Response> {
-  const result = await deps.transaction(env, (tx) => planRemoval(tx, callerUid, targetUid, deps.newFamilyId()));
+  const result = await deps.transaction(env, (tx) => planRemoval(tx, callerUid, targetUid, deps.newFamilyId(), deps.newToken()));
   if (!result.ok) return json(result.status, { error: result.error });
 
   // The removal stands even if revoking links or the email fails.
-  const linksRevoked = await revokeFileLinks(familyFolders(result.familyId, result.formerMembers), env, deps);
+  const linksRevoked = await revokeFileLinks(result.familyId, result.revocation, env, deps);
 
   let emailed = false;
   const link = appUrl(env);
@@ -468,19 +566,23 @@ async function deleteVault(callerUid: string, env: MembershipEnv, deps: Membersh
  */
 export async function replaceDownloadToken(
   file: { setMetadata(metadata: { metadata: Record<string, string | null> }): Promise<unknown> },
-  token: string
+  token: string,
+  mark?: string
 ): Promise<boolean> {
   try {
     // Clear first, then set: setting the key alone can add to the token list
     // instead of replacing it (the Storage emulator does), leaving old links alive.
     await file.setMetadata({ metadata: { firebaseStorageDownloadTokens: null } });
-    await file.setMetadata({ metadata: { firebaseStorageDownloadTokens: token } });
+    await file.setMetadata({ metadata: { firebaseStorageDownloadTokens: token, ...(mark && { [REVOCATION_MARK]: mark }) } });
     return true;
   } catch (error) {
     if ((error as { code?: number }).code === 404) return false;
     throw error;
   }
 }
+
+/** Custom metadata key: the id of the link revocation that last renewed the object's token. */
+export const REVOCATION_MARK = "familyvaultLinkRevocation";
 
 let adminApp: import("firebase-admin/app").App | undefined;
 const getAdminApp = async (env: MembershipEnv) => {
@@ -516,15 +618,18 @@ const defaultDeps: MembershipDeps = {
   newFamilyId: () => crypto.randomUUID(),
   newToken: () => crypto.randomUUID(),
 
-  async setDownloadToken(path, token, env) {
+  async setDownloadToken(path, token, mark, env) {
     const { getStorage } = await import("firebase-admin/storage");
-    return replaceDownloadToken(getStorage(await getAdminApp(env)).bucket(env.VITE_FIREBASE_STORAGE_BUCKET).file(path), token);
+    return replaceDownloadToken(getStorage(await getAdminApp(env)).bucket(env.VITE_FIREBASE_STORAGE_BUCKET).file(path), token, mark);
   },
 
   async listFiles(prefix, env) {
     const { getStorage } = await import("firebase-admin/storage");
     const [files] = await getStorage(await getAdminApp(env)).bucket(env.VITE_FIREBASE_STORAGE_BUCKET).getFiles({ prefix });
-    return files.map((file) => file.name);
+    return files.map((file) => {
+      const mark = file.metadata.metadata?.[REVOCATION_MARK];
+      return { path: file.name, ...(typeof mark === "string" && { mark }) };
+    });
   },
 
   async deleteFiles(prefix, env) {

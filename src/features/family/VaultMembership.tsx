@@ -26,7 +26,8 @@ function LeaveFamilyButton({ stored, blockedReason }: { stored: string; blockedR
     try {
       const { linksRevoked } = await leaveFamily();
       toast.success("You left the family. Everything you stored is here, in your own vault.", { duration: 10_000 });
-      if (!linksRevoked) toast.warning("Some old file links couldn't be switched off. Try again later or check the server logs.", { duration: 15_000 });
+      if (!linksRevoked)
+        toast.warning("Some old file links couldn't be switched off yet. An Admin of your old family can finish it from their Profile.", { duration: 15_000 });
       navigate("/", { replace: true });
     } catch (error) {
       console.error("Error leaving the family:", error);
