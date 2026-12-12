@@ -28,7 +28,7 @@ describe("Household: the family's shared vault", () => {
     seedHousehold();
     renderApp("/");
     const card = await screen.findByRole("article", { name: "Household" });
-    expect(within(card).getByText("Shared by everyone in the family")).toBeInTheDocument();
+    expect(within(card).getByText("Shared by the family")).toBeInTheDocument();
     await waitFor(() => expect(within(card).getByText("1")).toBeInTheDocument());
     expect(within(card).getByRole("link", { name: "Household documents" })).toHaveAttribute("href", "/categories/household/");
     // Shared passwords are retired: no passwords link without an old list to copy from (app.sharedPasswords.test.tsx).

@@ -47,7 +47,8 @@ function UserCard({ member, index, isCurrentUser }: UserCardProps) {
         </div>
       </div>
 
-      <div className="flex gap-2">
+      {/* Pinned to the bottom: cards in a row share a height, so their buttons line up. */}
+      <div className="mt-auto flex gap-2">
         <Link
           to={`/categories/${member.uid}/`}
           state={linkState}
