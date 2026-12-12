@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { storagePath } from "@/lib/storedFile";
 import { ChevronLeft, ChevronRight, CloudDownload, Download, FileImage, FileQuestion, FileText, FileWarning, Loader2, Minus, Plus, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -52,7 +53,7 @@ function ViewerBody({ document }: { document: StoredDocument }) {
   const [index, setIndex] = useState(0);
   const current = files[Math.min(index, files.length - 1)] as StoredFile | undefined;
   const { entries, load } = useFileCache();
-  const entry = current ? entries[current.url] : undefined;
+  const entry = current ? entries[storagePath(current)] : undefined;
   const [undecodable, setUndecodable] = useState<ReadonlySet<string>>(new Set());
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -113,11 +114,11 @@ function ViewerBody({ document }: { document: StoredDocument }) {
     if (current) void downloadFile(current);
   }, [current]);
   const markUndecodable = useCallback(() => {
-    if (current) setUndecodable((s) => new Set(s).add(current.url));
+    if (current) setUndecodable((s) => new Set(s).add(storagePath(current)));
   }, [current]);
 
   const previewable =
-    current && entry?.status === "ready" && !undecodable.has(current.url) && (isPdf(current) || isImage(current));
+    current && entry?.status === "ready" && !undecodable.has(storagePath(current)) && (isPdf(current) || isImage(current));
 
   return (
     <div ref={rootRef} className="flex h-full min-h-0 flex-col">
@@ -144,7 +145,7 @@ function ViewerBody({ document }: { document: StoredDocument }) {
           </DialogDescription>
         </div>
         {current && <BarButton label="Download file" onClick={download} icon={<Download className="h-4 w-4" />} />}
-        {current && canShareFiles() && <ShareDocumentDialog document={document} className={BAR_BUTTON} initialUrl={current.url} />}
+        {current && canShareFiles() && <ShareDocumentDialog document={document} className={BAR_BUTTON} initialPath={storagePath(current)} />}
         {files.length > 1 && (
           <BarButton
             label="Download all as zip"
@@ -175,7 +176,7 @@ function ViewerBody({ document }: { document: StoredDocument }) {
             <Stage
               file={current}
               entry={entry}
-              undecodable={undecodable.has(current.url)}
+              undecodable={undecodable.has(storagePath(current))}
               stage={stage}
               zoom={zoom}
               stageEl={stageEl}
@@ -206,7 +207,7 @@ function ViewerBody({ document }: { document: StoredDocument }) {
         {files.length > 1 && (
           <nav aria-label="Files" className="flex max-w-full gap-2 overflow-x-auto px-1 pb-1">
             {files.map((file, i) => (
-              <Thumbnail key={file.url} file={file} index={i} active={i === index} entry={entries[file.url]} onSelect={go} />
+              <Thumbnail key={storagePath(file)} file={file} index={i} active={i === index} entry={entries[storagePath(file)]} onSelect={go} />
             ))}
           </nav>
         )}

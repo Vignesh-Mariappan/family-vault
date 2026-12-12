@@ -4,7 +4,7 @@ import { STORAGE_KEYS } from "@/lib/localStore";
  * screenshotted) without a Firebase project. Everything lives in memory and
  * resets on reload.
  */
-import { authControl, authState, db, fakeUrl, storageControl, type FakeUser } from "../src/test/fakeFirebase";
+import { authControl, authState, db, storageControl, type FakeUser } from "../src/test/fakeFirebase";
 import { encryptPassword } from "../src/lib/legacyCrypto";
 
 const FAMILY = "demo-family";
@@ -24,7 +24,7 @@ const file = (uid: string, category: string, docId: string, name: string, size: 
   const path = `${root(uid)}/${category}/${docId}/${name}`;
   const type = name.endsWith(".pdf") ? "application/pdf" : "image/jpeg";
   storageControl.objects.set(path, { size, type });
-  return { name, url: fakeUrl(path), type, size };
+  return { name, path, type, size };
 };
 const doc = (uid: string, category: string, title: string, files: [string, number][], daysAgo: number) => {
   const id = `${uid}-${++n}`;

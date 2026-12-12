@@ -6,6 +6,7 @@ import { db } from "@/lib/firebase";
 import { storage } from "@/lib/firebaseStorage";
 import type { VaultOwner } from "@/lib/vault";
 import type { CustomCategory, StoredDocument } from "@/types";
+import { ownFiles } from "./documents/documents.service";
 import { ensureVault, vaultRef } from "./vault";
 import { normalizeCategoryTitle, validateCategoryTitle } from "./categoryRules";
 
@@ -78,23 +79,23 @@ export const updateCustomCategory = async (
   });
 };
 
-const fileUrls = (docs: Partial<Pick<StoredDocument, "files">>[] | undefined) =>
-  (docs ?? []).flatMap((d) => (d.files ?? []).map((f) => f.url).filter((u): u is string => !!u));
+const filePaths = (owner: VaultOwner, docs: Partial<Pick<StoredDocument, "files">>[] | undefined) =>
+  ownFiles(owner, (docs ?? []).flatMap((d) => d.files ?? []));
 
-/** Deletes Storage objects; already-missing ones count as deleted. Returns the URLs that failed. */
-const deleteFiles = async (urls: string[]): Promise<string[]> => {
+/** Deletes Storage objects; already-missing ones count as deleted. Returns the paths that failed. */
+const deleteFiles = async (paths: string[]): Promise<string[]> => {
   const results = await Promise.allSettled(
-    urls.map(async (url) => {
+    paths.map(async (path) => {
       try {
-        await deleteObject(ref(storage, url));
+        await deleteObject(ref(storage, path));
       } catch (error) {
         if ((error as { code?: string })?.code === "storage/object-not-found") return;
-        console.error("Error deleting file:", url, error);
+        console.error("Error deleting a file:", (error as { code?: string })?.code ?? error);
         throw error;
       }
     })
   );
-  return urls.filter((_, i) => results[i].status === "rejected");
+  return paths.filter((_, i) => results[i].status === "rejected");
 };
 
 /**
@@ -112,12 +113,12 @@ export const deleteCustomCategory = async (userId: VaultOwner, categoryId: strin
   if (!(data.customCategories ?? []).some((c: CustomCategory) => c.id === categoryId))
     throw new Error("This category no longer exists.");
 
-  const initialUrls = fileUrls(data.documents?.[categoryId]);
-  const failed = await deleteFiles(initialUrls);
+  const initialPaths = filePaths(userId, data.documents?.[categoryId]);
+  const failed = await deleteFiles(initialPaths);
   if (failed.length > 0)
     throw new Error(`${failed.length} file(s) couldn't be deleted. Nothing else was removed; please try again.`);
 
-  const lateUrls = await runTransaction(db, async (tx) => {
+  const latePaths = await runTransaction(db, async (tx) => {
     const fresh = await tx.get(userRef);
     if (!fresh.exists()) throw new Error("User not found.");
     const d = fresh.data();
@@ -125,7 +126,7 @@ export const deleteCustomCategory = async (userId: VaultOwner, categoryId: strin
       customCategories: (d.customCategories ?? []).filter((c: CustomCategory) => c.id !== categoryId),
       [`documents.${categoryId}`]: deleteField(),
     });
-    return fileUrls(d.documents?.[categoryId]).filter((u) => !initialUrls.includes(u));
+    return filePaths(userId, d.documents?.[categoryId]).filter((p) => !initialPaths.includes(p));
   });
-  if (lateUrls.length > 0) await deleteFiles(lateUrls);
+  if (latePaths.length > 0) await deleteFiles(latePaths);
 };

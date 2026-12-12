@@ -56,12 +56,13 @@ const MEMBERSHIP_ERRORS: Record<string, string> = {
   not_configured: "This isn't set up on the server yet (FIREBASE_SERVICE_ACCOUNT, VITE_FIREBASE_STORAGE_BUCKET).",
 };
 
-type MembershipAction = "remove" | "promote" | "leave" | "delete-vault";
+type MembershipAction = "remove" | "promote" | "leave" | "revoke-links" | "delete-vault";
 
 const FAILED: Record<MembershipAction, string> = {
   remove: "Couldn't remove the member. Please try again.",
   promote: "Couldn't make them an Admin. Please try again.",
   leave: "Couldn't leave the family. Please try again.",
+  "revoke-links": "Couldn't switch off the old file links. Please try again.",
   "delete-vault": "Couldn't delete the vault. Please try again.",
 };
 
@@ -90,6 +91,16 @@ async function changeMembership<T extends object>(action: MembershipAction, uid?
 export const removeMember = async (uid: string): Promise<{ emailed: boolean; linksRevoked: boolean }> => {
   const body = await changeMembership<{ emailed: boolean; linksRevoked: boolean }>("remove", uid);
   return { emailed: body.emailed === true, linksRevoked: body.linksRevoked === true };
+};
+
+/**
+ * Finishes switching off old file links after a remove or leave whose
+ * revocation didn't finish (an Admin only). True once every link is off;
+ * false if it ran out of time again (call it again: done files are skipped).
+ */
+export const finishLinkRevocation = async (): Promise<boolean> => {
+  const body = await changeMembership<{ linksRevoked: boolean }>("revoke-links");
+  return body.linksRevoked === true;
 };
 
 /** Makes a Member of the caller's family an Admin. */

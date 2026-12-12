@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { storagePath } from "@/lib/storedFile";
 import { describeFileFetchFailure, fetchStoredFile, fileFetchDetail } from "@/lib/fileFetch";
 import type { StoredFile } from "@/types";
 
@@ -23,11 +24,11 @@ export function useFileCache() {
   useEffect(() => {
     const ctrl = new AbortController();
     controller.current = ctrl;
-    const startedUrls = started.current;
+    const startedPaths = started.current;
     const urls = objectUrls.current;
     return () => {
       ctrl.abort();
-      startedUrls.clear(); // StrictMode remounts: fetch again what this mount dropped
+      startedPaths.clear(); // StrictMode remounts: fetch again what this mount dropped
       urls.forEach((url) => URL.revokeObjectURL(url));
       urls.length = 0;
     };
@@ -36,21 +37,22 @@ export function useFileCache() {
   /** Starts fetching `file` unless it's loaded or loading. A failed file is fetched again. */
   const load = useCallback((file: StoredFile) => {
     const ctrl = controller.current;
-    if (!ctrl || started.current.has(file.url)) return;
-    started.current.add(file.url);
-    setEntries((e) => ({ ...e, [file.url]: { status: "loading" } }));
+    const key = storagePath(file);
+    if (!ctrl || started.current.has(key)) return;
+    started.current.add(key);
+    setEntries((e) => ({ ...e, [key]: { status: "loading" } }));
     fetchStoredFile(file, ctrl.signal).then(
       (fetched) => {
         if (ctrl.signal.aborted) return;
         const objectUrl = URL.createObjectURL(fetched);
         objectUrls.current.push(objectUrl);
-        setEntries((e) => ({ ...e, [file.url]: { status: "ready", file: fetched, objectUrl } }));
+        setEntries((e) => ({ ...e, [key]: { status: "ready", file: fetched, objectUrl } }));
       },
       (error) => {
         if (ctrl.signal.aborted) return;
         console.error("Error loading file to view:", error);
-        started.current.delete(file.url);
-        setEntries((e) => ({ ...e, [file.url]: { status: "error", message: describeFileFetchFailure(error), detail: fileFetchDetail(error) } }));
+        started.current.delete(key);
+        setEntries((e) => ({ ...e, [key]: { status: "error", message: describeFileFetchFailure(error), detail: fileFetchDetail(error) } }));
       }
     );
   }, []);

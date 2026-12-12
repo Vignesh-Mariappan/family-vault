@@ -6,8 +6,14 @@ rules_version = '2';
 //
 // Files live at documents/{ownerUid}/... (a member's) and household/{familyId}/...
 // (the family's shared vault), see src/lib/vault.ts.
-// Note: a download URL with a token (getDownloadURL) is not checked against
-// these rules. These rules govern SDK reads, uploads and deletes.
+// A download URL with a token is NOT checked against these rules, so the app
+// never makes or saves one: files are read with the SDK (getBlob) by path,
+// and these rules decide every read. Removing a member or leaving replaces
+// every family file's token (api/membership.ts), so a link anyone made
+// before stops working.
+//
+// `get` only, never `list`: a folder's contents (file names, how many) are
+// not readable; the app always knows a file's path from its record.
 service firebase.storage {
   match /b/{bucket}/o {
     function signedIn() { return request.auth != null; }
@@ -20,22 +26,22 @@ service firebase.storage {
 
     match /documents/{owner}/{allPaths=**} {
       // The owner, or someone in the owner's family.
-      allow read: if signedIn() && (request.auth.uid == owner || sameFamily(owner));
+      allow get: if signedIn() && (request.auth.uid == owner || sameFamily(owner));
       // Only the owner uploads or deletes their files; uploads up to 100 MB.
       allow create, update: if signedIn() && request.auth.uid == owner && request.resource.size < 100 * 1024 * 1024;
       allow delete: if signedIn() && request.auth.uid == owner;
     }
 
     match /household/{familyId}/{allPaths=**} {
-      // Anyone in that family (both records agree, as in firestore.rules) reads,
-      // uploads and deletes; uploads up to 100 MB.
+      // Anyone in that family (both records agree, as in firestore.rules) reads
+      // (get, not list), uploads and deletes; uploads up to 100 MB.
       function inFamily() {
         return signedIn()
           && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
           && profile(request.auth.uid).familyId == familyId
           && request.auth.uid in firestore.get(/databases/(default)/documents/families/$(familyId)).data.members;
       }
-      allow read, delete: if inFamily();
+      allow get, delete: if inFamily();
       allow create, update: if inFamily() && request.resource.size < 100 * 1024 * 1024;
     }
 

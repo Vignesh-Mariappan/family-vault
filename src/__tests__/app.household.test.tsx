@@ -125,7 +125,10 @@ describe("Move to Household", () => {
     const [moved] = db.get("households/fam1")!.documents.HOME;
     expect(moved).toMatchObject({ id: "d1", title: "Passport" });
     expect(storageControl.objects.has("documents/alice/PERSONAL/d1/d1.pdf")).toBe(false);
-    expect(storageControl.objects.has("household/fam1/HOME/d1/d1.pdf")).toBe(true);
+    // Each move attempt names its copies with its own id, so a retried move can't touch them.
+    const copies = [...storageControl.objects.keys()].filter((p) => p.startsWith("household/fam1/HOME/d1/"));
+    expect(copies).toHaveLength(1);
+    expect(copies[0]).toMatch(/^household\/fam1\/HOME\/d1\/[0-9a-f]{8}_d1\.pdf$/);
   });
 
   it("suggests the Household category with the same name for a custom category", async () => {

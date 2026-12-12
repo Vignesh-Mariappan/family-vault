@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { storagePath } from "@/lib/storedFile";
 import {
   Dialog,
   DialogContent,
@@ -25,12 +26,12 @@ type Prepared = { status: "loading" } | { status: "ready"; file: File } | { stat
 export const ShareDocumentDialog = memo(function ShareDocumentDialog({
   document,
   className,
-  initialUrl,
+  initialPath,
 }: {
   document: StoredDocument;
   className: string;
   /** Start with only this file ticked (the viewer's current file); default: all of them. */
-  initialUrl?: string;
+  initialPath?: string;
 }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
@@ -52,7 +53,7 @@ export const ShareDocumentDialog = memo(function ShareDocumentDialog({
       </Tooltip>
       {/* Radix unmounts the content when closed: every opening starts fresh, and closing aborts downloads. */}
       <DialogContent className="sm:max-w-[425px]">
-        <ShareBody document={document} initialUrl={initialUrl} onShared={close} />
+        <ShareBody document={document} initialPath={initialPath} onShared={close} />
       </DialogContent>
     </Dialog>
   );
@@ -60,11 +61,11 @@ export const ShareDocumentDialog = memo(function ShareDocumentDialog({
 
 const NO_FILES: StoredFile[] = [];
 
-function ShareBody({ document, initialUrl, onShared }: { document: StoredDocument; initialUrl?: string; onShared: () => void }) {
+function ShareBody({ document, initialPath, onShared }: { document: StoredDocument; initialPath?: string; onShared: () => void }) {
   const files = document.files ?? NO_FILES;
   // From a row: all files, the common case. From the viewer: the file on screen.
   const [selected, setSelected] = useState<ReadonlySet<string>>(() =>
-    new Set(initialUrl && files.some((f) => f.url === initialUrl) ? [initialUrl] : files.map((f) => f.url))
+    new Set(initialPath && files.some((f) => storagePath(f) === initialPath) ? [initialPath] : files.map((f) => storagePath(f)))
   );
   const [prepared, setPrepared] = useState<Readonly<Record<string, Prepared>>>({});
   const [sharing, setSharing] = useState(false);
@@ -74,52 +75,53 @@ function ShareBody({ document, initialUrl, onShared }: { document: StoredDocumen
   useEffect(() => {
     const ctrl = new AbortController();
     controller.current = ctrl;
-    const startedUrls = started.current;
+    const startedPaths = started.current;
     return () => {
       ctrl.abort();
       // StrictMode remounts: let the next mount fetch again what this one dropped.
-      startedUrls.clear();
+      startedPaths.clear();
     };
   }, []);
 
   const prepare = useCallback((file: StoredFile) => {
     const ctrl = controller.current;
-    if (!ctrl || started.current.has(file.url)) return;
-    started.current.add(file.url);
-    setPrepared((p) => ({ ...p, [file.url]: { status: "loading" } }));
+    const key = storagePath(file);
+    if (!ctrl || started.current.has(key)) return;
+    started.current.add(key);
+    setPrepared((p) => ({ ...p, [key]: { status: "loading" } }));
     fetchShareableFile(file, ctrl.signal).then(
       (shareable) => {
-        if (!ctrl.signal.aborted) setPrepared((p) => ({ ...p, [file.url]: { status: "ready", file: shareable } }));
+        if (!ctrl.signal.aborted) setPrepared((p) => ({ ...p, [key]: { status: "ready", file: shareable } }));
       },
       (error) => {
         if (ctrl.signal.aborted) return;
         console.error("Error preparing file to share:", error);
-        started.current.delete(file.url);
-        setPrepared((p) => ({ ...p, [file.url]: { status: "error" } }));
+        started.current.delete(key);
+        setPrepared((p) => ({ ...p, [key]: { status: "error" } }));
       }
     );
   }, []);
 
   // Fetch only what's selected: unticking a 20 MB scan before it loads costs nothing more.
   useEffect(() => {
-    for (const file of files) if (selected.has(file.url)) prepare(file);
+    for (const file of files) if (selected.has(storagePath(file))) prepare(file);
   }, [files, selected, prepare]);
 
-  const toggle = (url: string) =>
+  const toggle = (path: string) =>
     setSelected((s) => {
       const next = new Set(s);
-      if (!next.delete(url)) next.add(url);
+      if (!next.delete(path)) next.add(path);
       return next;
     });
   const allSelected = selected.size === files.length;
-  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(files.map((f) => f.url)));
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(files.map((f) => storagePath(f))));
 
-  const chosen = files.filter((f) => selected.has(f.url));
+  const chosen = files.filter((f) => selected.has(storagePath(f)));
   const ready = chosen.flatMap((f) => {
-    const p = prepared[f.url];
+    const p = prepared[storagePath(f)];
     return p?.status === "ready" ? [p.file] : [];
   });
-  const failed = chosen.filter((f) => prepared[f.url]?.status === "error");
+  const failed = chosen.filter((f) => prepared[storagePath(f)]?.status === "error");
   const canShare = chosen.length > 0 && ready.length === chosen.length && !sharing;
   const totalSize = chosen.reduce((sum, f) => sum + (f.size || 0), 0);
 
@@ -158,10 +160,10 @@ function ShareBody({ document, initialUrl, onShared }: { document: StoredDocumen
       <ul className="flex max-h-[45vh] flex-col gap-2 overflow-y-auto" aria-label="Files to share">
         {files.map((file) => (
           <ShareFileRow
-            key={file.url}
+            key={storagePath(file)}
             file={file}
-            checked={selected.has(file.url)}
-            state={selected.has(file.url) ? prepared[file.url] : undefined}
+            checked={selected.has(storagePath(file))}
+            state={selected.has(storagePath(file)) ? prepared[storagePath(file)] : undefined}
             onToggle={toggle}
             onRetry={prepare}
           />
@@ -203,7 +205,7 @@ const ShareFileRow = memo(function ShareFileRow({
   file: StoredFile;
   checked: boolean;
   state: Prepared | undefined;
-  onToggle: (url: string) => void;
+  onToggle: (path: string) => void;
   onRetry: (file: StoredFile) => void;
 }) {
   return (
@@ -213,7 +215,7 @@ const ShareFileRow = memo(function ShareFileRow({
           type="checkbox"
           className="h-4 w-4 shrink-0 cursor-pointer accent-primary"
           checked={checked}
-          onChange={() => onToggle(file.url)}
+          onChange={() => onToggle(storagePath(file))}
         />
         <span className="truncate text-sm font-medium">{file.name}</span>
       </label>

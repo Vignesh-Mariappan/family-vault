@@ -11,6 +11,7 @@ import { useDocSelector, userPath } from "@/hooks/useFirestoreDoc";
 import { shallowEqual } from "@/lib/structuralSharing";
 import { makeAdmin, removeInvite, removeMember, sendInviteEmail } from "@/services/family.service";
 import { UserRole, type UserProfile } from "@/types";
+import LinkRevocationNotice from "./LinkRevocationNotice";
 import { describeStored, selectStored } from "./stored";
 
 const initials = (name: string) =>
@@ -43,7 +44,7 @@ function RemoveMemberButton({ member }: { member: UserProfile }) {
       const { emailed, linksRevoked } = await removeMember(member.uid);
       toast.success(`${name} was removed from the family.${emailed ? " We've emailed them." : ""}`);
       if (!linksRevoked)
-        toast.warning(`Some old file links couldn't be switched off, so ${name} may still open files they had links to. Try again later or check the server logs.`, {
+        toast.warning(`Some old file links couldn't be switched off yet, so ${name} may still open files they had links to. Finish it with "Finish switching off" below.`, {
           duration: 15_000,
         });
       // The row disappears with the next family snapshot.
@@ -266,6 +267,7 @@ export default function FamilyMembersData({ members, isAdmin }: { members: reado
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-2">
+      {isAdmin && family?.linkRevocation && <LinkRevocationNotice />}
       <MembersList members={members} currentUid={currentUid} isAdmin={isAdmin} />
       {familyId && family?.invites && <InvitesTable familyId={familyId} invites={family.invites} isAdmin={isAdmin} />}
     </div>

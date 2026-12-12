@@ -18,7 +18,7 @@ import {
   where,
   type Firestore,
 } from "firebase/firestore";
-import { deleteObject, getBytes, ref, uploadBytes, type FirebaseStorage } from "firebase/storage";
+import { deleteObject, getBytes, list, listAll, ref, uploadBytes, type FirebaseStorage } from "firebase/storage";
 
 /*
  * The Raman family: maya (Admin), arjun (Member); dave@example.com is invited.
@@ -300,6 +300,19 @@ describe("families/{id}", () => {
     await assertFails(updateDoc(doc(as("zed").db, "families/raman"), { invites: arrayUnion("eve@example.com") }));
   });
 
+  it("linkRevocation is server-only: no client, not even an Admin, sets or clears it", async () => {
+    const fam = doc(as("maya").db, "families/raman");
+    await assertFails(updateDoc(fam, { linkRevocation: null }));
+    await assertFails(updateDoc(fam, { linkRevocation: { id: "x", folders: [] } }));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, "families/raman"), { linkRevocation: { id: "r1", folders: ["documents/arjun/"] } });
+    });
+    await assertFails(updateDoc(fam, { linkRevocation: deleteField() }));
+    // Everyday Admin edits still work while it's set, and members can read it.
+    await assertSucceeds(updateDoc(fam, { invites: arrayUnion("eve@example.com") }));
+    await assertSucceeds(getDoc(doc(as("arjun").db, "families/raman")));
+  });
+
   it("the Admin names the family, renames it and resets it to the default", async () => {
     const fam = doc(as("maya").db, "families/raman");
     await assertSucceeds(updateDoc(fam, { name: "The Ramans" }));
@@ -395,6 +408,13 @@ describe("Storage documents/{owner}/...", () => {
     await assertFails(uploadBytes(ref(anon().storage, "documents/anon/x.pdf"), new Uint8Array([1])));
   });
 
+  it("nobody can list a folder, not even its owner: files are reached by the path in their record", async () => {
+    await assertFails(listAll(ref(as("arjun").storage, "documents/arjun")));
+    await assertFails(list(ref(as("arjun").storage, "documents/arjun/PERSONAL/d1")));
+    await assertFails(listAll(ref(as("maya").storage, "documents/arjun")));
+    await assertFails(listAll(ref(as("zed").storage, "documents/arjun")));
+  });
+
   it("nothing outside documents/ is readable or writable", async () => {
     await assertFails(uploadBytes(ref(as("arjun").storage, "public/x.txt"), new Uint8Array([1])));
   });
@@ -483,6 +503,8 @@ describe("households/{familyId}: the family's shared vault", () => {
     await assertFails(uploadBytes(ref(as("zed").storage, "household/raman/x.pdf"), new Uint8Array([1])));
     await assertFails(deleteObject(ref(as("zed").storage, FILE)));
     await assertFails(getBytes(ref(anon().storage, FILE)));
+    // Reached by path only: listing the Household's folder is refused.
+    await assertFails(listAll(ref(arjun, "household/raman")));
   });
 
   it("someone removed from the family loses the Household at once", async () => {

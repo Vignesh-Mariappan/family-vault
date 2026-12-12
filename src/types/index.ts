@@ -33,7 +33,18 @@ export type CustomCategory = {
 /** A file as stored in users/{uid}.documents.<category>[].files */
 export interface StoredFile {
   name: string;
-  url: string;
+  /**
+   * Storage path, e.g. documents/{uid}/{category}/{docId}/{name}. Files are
+   * read only through the Storage SDK, under the security rules. Use
+   * `storagePath(file)` (lib/storedFile.ts), which also handles old records.
+   */
+  path?: string;
+  /**
+   * LEGACY: a download URL, saved before `path`. Its token bypasses the
+   * security rules, so it's never used: only the path inside it is. New
+   * records don't have it; scripts/migrate-storage-paths.mjs removes it.
+   */
+  url?: string;
   type: string;
   size: number;
   /** Set only when the file was compressed before upload. */
@@ -129,6 +140,11 @@ export interface FamilyDoc {
   invites: string[];
   /** Set by an Admin; unset means "<Admin>'s Family" (familyDisplayName). */
   name?: string;
+  /**
+   * Server-only (api/membership.ts): after a remove or leave, the folders whose
+   * download tokens are still being replaced. Null or unset once done.
+   */
+  linkRevocation?: { id: string; folders: string[] } | null;
 }
 
 /** The public part of a user record that other family members see. */

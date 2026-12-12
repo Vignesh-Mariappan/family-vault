@@ -2,14 +2,14 @@
  * Demo mode's file bytes: the test fake only knows each object's size and
  * type, so the viewer would have nothing to show. PDFs are generated with
  * pdf-lib (standard fonts, so pdf.js's font loading is exercised too) and
- * images are drawn on a canvas. Made once per URL.
+ * images are drawn on a canvas. Made once per path.
  */
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { fakeStorageFetch } from "../src/test/fakeFirebase";
+import { storageControl } from "../src/test/fakeFirebase";
 
 const made = new Map<string, Promise<Blob>>();
 
-const fileName = (url: string) => decodeURIComponent(url).split("/").pop() ?? "file";
+const fileName = (path: string) => path.split("/").pop() ?? "file";
 const titleOf = (name: string) => name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
 
 const makePdf = async (name: string) => {
@@ -52,17 +52,15 @@ const makeImage = (name: string) => {
   return new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!), "image/jpeg", 0.9));
 };
 
-/** A download URL's response in demo mode, or null for any other URL. */
-export const demoFileFetch = async (url: string): Promise<Response | null> => {
-  const stored = fakeStorageFetch(url);
-  if (!stored || !stored.ok) return stored;
-  const type = stored.headers.get("content-type") ?? "";
-  const name = fileName(url);
-  if (!made.has(url)) {
-    if (type === "application/pdf") made.set(url, makePdf(name));
-    else if (type.startsWith("image/")) made.set(url, makeImage(name));
-    else return stored;
+/** A stored object's bytes in demo mode (a generated PDF or image), or null if it doesn't exist. */
+export const demoFileBlob = async (path: string): Promise<Blob | null> => {
+  const object = storageControl.objects.get(path);
+  if (!object) return null;
+  const name = fileName(path);
+  if (!made.has(path)) {
+    if (object.type === "application/pdf") made.set(path, makePdf(name));
+    else if (object.type.startsWith("image/")) made.set(path, makeImage(name));
+    else return new Blob([new Uint8Array(object.size)], { type: object.type });
   }
-  const blob = await made.get(url)!;
-  return new Response(blob, { status: 200, headers: { "content-type": blob.type } });
+  return made.get(path)!;
 };

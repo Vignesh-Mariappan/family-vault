@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "@/test/renderApp";
-import { BOB, seedFamily, seedHousehold } from "@/test/fixtures";
-import { authControl, authState, db, runFakeTransaction, storageControl } from "@/test/fakeFirebase";
+import { BOB, FAMILY_ID, seedFamily, seedHousehold } from "@/test/fixtures";
+import { authControl, authState, db, fakeUrl, runFakeTransaction, storageControl } from "@/test/fakeFirebase";
 import { inviteEmailApi } from "@/test/setup";
 import { membershipApi } from "@/test/fakeMembershipApi";
 import { planRemoval } from "../../api/membership";
@@ -201,6 +201,47 @@ describe("Removing a member", () => {
     expect(await screen.findByText(/some old file links couldn't be switched off/i)).toBeInTheDocument();
   });
 
+  it("a link made before the removal stops working, for the removed member's files and the family's", async () => {
+    seedFamily();
+    // Links Bob could have made while in the family (or an old record saved), and one to Bob's file.
+    const links = ["documents/alice/PERSONAL/d1/d1.pdf", "documents/bob/HEALTH/b1/b1.pdf"].map((path) => {
+      storageControl.objects.get(path)!.token = "seen-by-bob";
+      return fakeUrl(path, "seen-by-bob");
+    });
+    for (const link of links) expect((await fetch(link)).status).toBe(200);
+    const user = userEvent.setup();
+    renderApp("/profile");
+    await user.click(await screen.findByRole("button", { name: "Remove Bob Member" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(db.get("users/bob")?.familyId).not.toBe(FAMILY_ID));
+    for (const link of links) expect((await fetch(link)).status).toBe(403);
+    expect(screen.queryByText(/some old file links couldn't be switched off/i)).not.toBeInTheDocument();
+  });
+
+  it("an Admin finishes switching off old links that a removal left unfinished; the notice goes away", async () => {
+    seedFamily();
+    const path = "documents/bob/HEALTH/b1/b1.pdf";
+    storageControl.objects.get(path)!.token = "seen";
+    db.update(`families/${FAMILY_ID}`, { linkRevocation: { id: "rev-earlier", folders: ["documents/bob/"] } });
+    const user = userEvent.setup();
+    renderApp("/profile");
+    expect(await screen.findByRole("heading", { name: "Old file links are still on" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Finish switching off" }));
+    expect(await screen.findByText("Old file links are switched off.")).toBeInTheDocument();
+    expect((await fetch(fakeUrl(path, "seen"))).status).toBe(403);
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Old file links are still on" })).not.toBeInTheDocument());
+    expect(membershipApi.requests.at(-1)).toMatchObject({ action: "revoke-links", caller: "alice" });
+  });
+
+  it("only Admins see the unfinished-links notice", async () => {
+    seedFamily({ signIn: false });
+    db.update(`families/${FAMILY_ID}`, { linkRevocation: { id: "rev-earlier", folders: ["documents/bob/"] } });
+    authControl.setUser(BOB);
+    renderApp("/profile");
+    expect(await screen.findByRole("heading", { name: "Bob Member" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Old file links are still on" })).not.toBeInTheDocument();
+  });
+
   it("shows the server's refusal and keeps the member", async () => {
     seedFamily();
     membershipApi.status = 500;
@@ -219,7 +260,7 @@ describe("Removing a member", () => {
     expect(await screen.findByRole("heading", { name: "Ally" })).toBeInTheDocument();
 
     // Alice removes Bob on her phone (the server's writes).
-    await runFakeTransaction((tx) => planRemoval(tx, "alice", "bob", "fam_bob_solo"));
+    await runFakeTransaction((tx) => planRemoval(tx, "alice", "bob", "fam_bob_solo", "rev1"));
 
     expect(await screen.findByText(/no longer part of that family/i)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Ally" })).not.toBeInTheDocument());

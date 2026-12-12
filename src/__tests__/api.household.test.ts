@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { commitMove, handleHousehold, planMove, type HouseholdDeps, type HouseholdEnv, type Tx } from "../../api/household";
 
 const ENV: HouseholdEnv = { FIREBASE_SERVICE_ACCOUNT: "{}", VITE_FIREBASE_PROJECT_ID: "p", VITE_FIREBASE_STORAGE_BUCKET: "b" };
-const url = (path: string) => `store://${path}`;
-const file = (path: string) => ({ name: path.split("/").pop(), url: url(path), type: "application/pdf", size: 10 });
+const url = (path: string) => `store://${path}?token=old`;
+const file = (path: string) => ({ name: path.split("/").pop(), path, type: "application/pdf", size: 10 });
+/** A record saved before paths: only a download URL. */
+const legacyFile = (path: string) => ({ name: path.split("/").pop(), url: url(path), type: "application/pdf", size: 10 });
+const fromUrl = (u: string) => (u.startsWith("store://") ? u.slice(8).split("?")[0] : null);
 
 type Docs = Record<string, Record<string, unknown>>;
 const seed = (): Docs => ({
@@ -32,9 +35,12 @@ const setPath = (target: Record<string, unknown>, dotted: string, value: unknown
 };
 
 const makeDeps = (docs: Docs = seed()) => {
+  let attempts = 0;
   const objects = new Set(
     Object.values(docs).flatMap((d) =>
-      Object.values((d.documents ?? {}) as Record<string, { files: { url: string }[] }[]>).flatMap((l) => l.flatMap((x) => x.files.map((f) => f.url.slice(8))))
+      Object.values((d.documents ?? {}) as Record<string, { files: { path?: string; url?: string }[] }[]>).flatMap((l) =>
+        l.flatMap((x) => x.files.map((f) => f.path ?? fromUrl(f.url!)!))
+      )
     )
   );
   const deps: HouseholdDeps = {
@@ -54,13 +60,13 @@ const makeDeps = (docs: Docs = seed()) => {
       writes.forEach((w) => w());
       return result;
     }),
-    pathFromUrl: (u) => (u.startsWith("store://") ? u.slice(8) : null),
+    pathFromUrl: fromUrl,
     copyFile: vi.fn(async (from: string, to: string) => {
       if (!objects.has(from)) throw new Error("missing");
       objects.add(to);
-      return `${url(to)}?token=new`;
     }),
     deleteFile: vi.fn(async (path: string) => void objects.delete(path)),
+    newAttemptId: vi.fn(() => `a000000${++attempts}`),
     now: () => "2026-12-11T00:00:00.000Z",
   };
   return { deps, docs, objects };
@@ -69,7 +75,7 @@ const makeDeps = (docs: Docs = seed()) => {
 const post = (body: unknown, token: string | null = "token:maya") =>
   new Request("https://x/api/household", { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {}, body: typeof body === "string" ? body : JSON.stringify(body) });
 const move = (category: string, documentId: string, toCategory: string) => ({ action: "move", category, documentId, toCategory });
-type DocList = { id: string; title: string; files: { name: string; url: string }[]; updatedAt?: string }[];
+type DocList = { id: string; title: string; files: { name: string; path?: string; url?: string }[]; updatedAt?: string }[];
 const docsIn = (docs: Docs, path: string, key: string) => ((docs[path]?.documents as Record<string, DocList>)?.[key] ?? []) as DocList;
 
 describe("POST /api/household move", () => {
@@ -82,12 +88,13 @@ describe("POST /api/household move", () => {
     expect(docsIn(docs, "users/maya", "HOME")).toEqual([]);
     const [moved] = docsIn(docs, "households/raman", "HOME");
     expect(moved).toMatchObject({ id: "d1", title: "Deed", updatedAt: "2026-12-11T00:00:00.000Z" });
-    expect(moved.files.map((f) => f.url)).toEqual([
-      "store://household/raman/HOME/d1/deed.pdf?token=new",
-      "store://household/raman/HOME/d1/map.jpg?token=new",
-    ]);
+    expect(moved.files.map((f) => f.path)).toEqual(["household/raman/HOME/d1/a0000001_deed.pdf", "household/raman/HOME/d1/a0000001_map.jpg"]);
+    // Paths only: the moved record holds no download URL.
+    expect(moved.files.some((f) => "url" in f)).toBe(false);
     expect(objects.has("documents/maya/HOME/d1/deed.pdf")).toBe(false);
-    expect(objects.has("household/raman/HOME/d1/deed.pdf")).toBe(true);
+    expect(objects.has("household/raman/HOME/d1/a0000001_deed.pdf")).toBe(true);
+    // The record keeps the files' own names.
+    expect(moved.files.map((f) => f.name)).toEqual(["deed.pdf", "map.jpg"]);
     // Other categories are untouched.
     expect(docsIn(docs, "users/maya", "c_car")).toHaveLength(1);
   });
@@ -237,7 +244,53 @@ describe("POST /api/household move", () => {
     ] as DocList[number]["files"];
     const { deps } = makeDeps(docs);
     await handleHousehold(post(move("HOME", "d1", "HOME")), ENV, deps);
-    expect(vi.mocked(deps.copyFile).mock.calls.map((c) => c[1])).toEqual(["household/raman/HOME/d1/scan.pdf", "household/raman/HOME/d1/2_scan.pdf"]);
+    expect(vi.mocked(deps.copyFile).mock.calls.map((c) => c[1])).toEqual(["household/raman/HOME/d1/a0000001_scan.pdf", "household/raman/HOME/d1/a0000001_2_scan.pdf"]);
+  });
+});
+
+describe("POST /api/household move: paths", () => {
+  it("moves an old record that has only download URLs, and saves paths instead", async () => {
+    const docs = seed();
+    (docs["users/maya"].documents as Record<string, unknown>).HOME = [
+      { id: "d1", title: "Deed", files: [legacyFile("documents/maya/HOME/d1/deed.pdf")] },
+    ];
+    const { deps } = makeDeps(docs);
+    expect((await handleHousehold(post(move("HOME", "d1", "HOME")), ENV, deps)).status).toBe(200);
+    const [moved] = docsIn(docs, "households/raman", "HOME");
+    expect(moved.files).toEqual([{ name: "deed.pdf", path: "household/raman/HOME/d1/a0000001_deed.pdf", type: "application/pdf", size: 10 }]);
+  });
+
+  it("a second attempt at the same move never deletes what the first one committed", async () => {
+    // Two tabs (or a double tap): B plans while the document is still Maya's,
+    // then A finishes (copies, commits, deletes the originals) before B's first
+    // copy, which fails. B's cleanup must only remove B's own objects.
+    const { deps, docs, objects } = makeDeps();
+    const copy = deps.copyFile;
+    let ranA = false;
+    deps.copyFile = vi.fn(async (from: string, to: string, env: HouseholdEnv) => {
+      if (!ranA) {
+        ranA = true;
+        expect((await handleHousehold(post(move("HOME", "d1", "HOME")), ENV, deps)).status).toBe(200);
+      }
+      return copy(from, to, env);
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const b = await handleHousehold(post(move("HOME", "d1", "HOME")), ENV, deps);
+    expect(b.status).toBe(500);
+    const [moved] = docsIn(docs, "households/raman", "HOME");
+    expect(moved.files.map((f) => f.path)).toEqual(["household/raman/HOME/d1/a0000002_deed.pdf", "household/raman/HOME/d1/a0000002_map.jpg"]);
+    for (const f of moved.files) expect(objects.has(f.path!)).toBe(true);
+  });
+
+  it("refuses a path that climbs out of the caller's folder", async () => {
+    const docs = seed();
+    (docs["users/maya"].documents as Record<string, unknown>).HOME = [
+      { id: "d1", title: "Deed", files: [file("documents/maya/../arjun/PERSONAL/x/passport.pdf")] },
+    ];
+    const { deps } = makeDeps(docs);
+    const res = await handleHousehold(post(move("HOME", "d1", "HOME")), ENV, deps);
+    expect(res.status).toBe(409);
+    expect(deps.copyFile).not.toHaveBeenCalled();
   });
 });
 
@@ -257,11 +310,11 @@ describe("planMove / commitMove", () => {
     const docs = seed();
     const req = { category: "HOME", documentId: "d1", toCategory: "HOME" };
     const first = recorder(docs);
-    const plan = await planMove(first.tx, "maya", req, (u) => u.slice(8));
+    const plan = await planMove(first.tx, "maya", req, fromUrl, "a0000001");
     expect(plan.ok).toBe(true);
     expect(first.order.every((o) => o.startsWith("get"))).toBe(true);
     const second = recorder(docs);
-    await commitMove(second.tx, "maya", req, plan as Extract<typeof plan, { ok: true }>, ["a", "b"], "now");
+    await commitMove(second.tx, "maya", req, plan as Extract<typeof plan, { ok: true }>, "now", fromUrl);
     const firstWrite = second.order.findIndex((o) => !o.startsWith("get"));
     expect(firstWrite).toBeGreaterThan(0);
     expect(second.order.slice(firstWrite).every((o) => !o.startsWith("get"))).toBe(true);
