@@ -238,10 +238,10 @@ export function DocumentScanner({
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && requestClose()}>
       <DialogContent
         showCloseButton={false}
-        className="inset-0 top-0 left-0 translate-x-0 translate-y-0 max-w-none sm:max-w-none w-full h-[100dvh] rounded-none border-0 p-0 gap-0 flex flex-col bg-background data-[state=open]:zoom-in-100 data-[state=closed]:zoom-out-100"
+        className="inset-0 top-0 left-0 translate-x-0 translate-y-0 max-w-none sm:max-w-none w-full h-[100dvh] max-h-none overflow-visible rounded-none border-0 p-0 gap-0 flex flex-col bg-background data-[state=open]:zoom-in-100 data-[state=closed]:zoom-out-100"
         onInteractOutside={(e) => e.preventDefault()}
       >
-        <div className="flex items-center gap-2 px-2 py-2 border-b pt-[max(0.5rem,env(safe-area-inset-top))]">
+        <div className="flex items-center gap-2 border-b pt-safe-2 pr-safe-2 pb-2 pl-safe-2">
           <Button variant="ghost" size="icon" className="cursor-pointer" onClick={requestClose} disabled={saving} aria-label="Close scanner">
             <X />
           </Button>
@@ -253,7 +253,7 @@ export function DocumentScanner({
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-6">
+        <div className="flex-1 min-h-0 overflow-y-auto py-4 pr-safe-4 pl-safe-4 space-y-6">
           {/* ---------------------------------------------------- pages */}
           <section aria-label="Pages" className="space-y-3">
             <ol className="grid grid-cols-2 gap-3">
@@ -475,7 +475,7 @@ export function DocumentScanner({
           </section>
         </div>
 
-        <div className="border-t p-3 space-y-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="safe-bottom space-y-2 border-t pt-3 pr-safe-3 pl-safe-3">
           {status && (
             <div role="status" aria-live="polite">
               <div className="flex justify-between text-xs mb-1">

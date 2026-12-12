@@ -36,15 +36,34 @@ describe("Safe-area padding", () => {
   it("is defined as Tailwind utilities, so it isn't outranked by the utilities layer", async () => {
     const css = readFileSync(path.join(SRC, "index.css"), "utf8");
     const compiled = await compile(css, { base: SRC, onDependency: () => {} });
-    const out = compiled.build(["py-2", "safe-top", "safe-bottom", "pt-safe-2", "pb-safe-3", "pl-safe-3", "pr-safe-5"]);
+    const out = compiled.build(["py-2", "safe-top", "safe-bottom", "pt-safe-2", "pb-safe-3", "pl-safe-3", "pr-safe-5", "pr-safe-0"]);
     const utilities = out.slice(out.indexOf("@layer utilities"));
     const components = out.slice(out.indexOf("@layer components"), out.indexOf("@layer utilities"));
-    for (const cls of ["safe-top", "safe-bottom", "pt-safe-2", "pb-safe-3", "pl-safe-3", "pr-safe-5"]) {
+    for (const cls of ["safe-top", "safe-bottom", "pt-safe-2", "pb-safe-3", "pl-safe-3", "pr-safe-5", "pr-safe-0"]) {
       expect(utilities, cls).toContain(`.${cls} {`);
       expect(components, cls).not.toContain(`.${cls} {`);
     }
     expect(utilities).toMatch(/\.pt-safe-2 \{\s*padding-top: calc\(env\(safe-area-inset-top\) \+ calc\(var\(--spacing\) \* 2\)\)/);
     expect(utilities).toMatch(/\.safe-bottom \{\s*padding-bottom: max\(0\.75rem, env\(safe-area-inset-bottom\)\)/);
+  });
+
+  it("goes through those utilities, never an arbitrary env() padding the checks below can't see", () => {
+    // pt-[max(0.5rem,env(safe-area-inset-top))] and the like escaped the
+    // conflict check, and the scanner's crop editor shipped with no top inset.
+    const arbitrary = sourceFiles(SRC).flatMap((file) =>
+      [...readFileSync(file, "utf8").matchAll(/(?:^|[\s:"'`])(p[trblxy]?-\[[^\]\s]*safe-area-inset[^\]\s]*\])/g)].map(
+        (m) => `${path.relative(SRC, file)}: "${m[1]}" (use safe-top/safe-bottom or p?-safe-N)`
+      )
+    );
+    expect(arbitrary).toEqual([]);
+  });
+
+  it("caps a centred dialog to the screen between the status bar and the home indicator", () => {
+    // Uncapped, a tall dialog (Change passphrase, Share, a login's details) ran
+    // under the Dynamic Island in landscape or on a small phone, with no way to scroll.
+    const dialog = readFileSync(path.join(SRC, "components/ui/dialog.tsx"), "utf8");
+    expect(dialog).toMatch(/max-h-\[calc\(100dvh-env\(safe-area-inset-top\)-env\(safe-area-inset-bottom\)-[^\]\s]+\)\]/);
+    expect(dialog).toContain("overflow-y-auto");
   });
 
   it("is never combined with padding on the same side, at any breakpoint", () => {

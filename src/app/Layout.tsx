@@ -42,7 +42,7 @@ export default function Layout() {
       <div className="app-canvas" />
       <FamilyChangeNotice />
       <Header />
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-36">
+      <main className="flex-1 w-full max-w-5xl mx-auto pr-safe-4 pl-safe-4 sm:pr-safe-6 sm:pl-safe-6 pt-4 pb-36">
         <Suspense fallback={null}>
           <div key={pathname} className="animate-rise">
             <Outlet />

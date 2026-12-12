@@ -19,7 +19,7 @@ function Header() {
   const profile = useUserProfile(uid);
 
   return (
-    <header className="safe-top sticky top-0 z-40 border-b border-transparent bg-background/70 backdrop-blur-xl supports-[backdrop-filter]:bg-background/55">
+    <header className="safe-top pr-safe-0 pl-safe-0 sticky top-0 z-40 border-b border-transparent bg-background/70 backdrop-blur-xl supports-[backdrop-filter]:bg-background/55">
       <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
         <Link to="/" aria-label="FamilyVault home" className="group flex items-center gap-2.5 rounded-2xl outline-none focus-visible:ring-4 focus-visible:ring-signal/20">
           <VaultMark className="h-9 w-9 transition-transform duration-500 group-hover:rotate-[30deg]" />
