@@ -38,7 +38,7 @@ describe("Share files", () => {
     seedMarks();
     renderApp("/categories/alice/personal");
     await screen.findByText("Marks");
-    expect(screen.getByRole("button", { name: "Download as zip" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View files" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Share files" })).not.toBeInTheDocument();
   });
 

@@ -13,7 +13,7 @@
       "destination": "/api/firebase-auth?area=:area&path=:path*"
     },
     {
-      "source": "/((?!api/|__/|assets/|icons/|sw\\.js|workbox-|manifest\\.webmanifest|registerSW\\.js).*)",
+      "source": "/((?!api/|__/|assets/|icons/|pdfjs/|sw\\.js|workbox-|manifest\\.webmanifest|registerSW\\.js).*)",
       "destination": "/index.html"
     }
   ],
