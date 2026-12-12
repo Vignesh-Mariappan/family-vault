@@ -238,7 +238,7 @@ export function DocumentScanner({
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && requestClose()}>
       <DialogContent
         showCloseButton={false}
-        className="inset-0 top-0 left-0 translate-x-0 translate-y-0 max-w-none sm:max-w-none w-full h-[100dvh] rounded-none border-0 p-0 gap-0 flex flex-col bg-background data-[state=open]:zoom-in-100 data-[state=closed]:zoom-out-100"
+        className="inset-0 top-0 left-0 translate-x-0 translate-y-0 max-w-none sm:max-w-none w-full h-[100dvh] max-h-none overflow-visible rounded-none border-0 p-0 gap-0 flex flex-col bg-background data-[state=open]:zoom-in-100 data-[state=closed]:zoom-out-100"
         onInteractOutside={(e) => e.preventDefault()}
       >
         <div className="flex items-center gap-2 border-b pt-safe-2 pr-safe-2 pb-2 pl-safe-2">

@@ -122,7 +122,7 @@ export default function LoginPage() {
     <div className="relative min-h-dvh overflow-hidden flex flex-col">
       <div className="app-canvas" />
 
-      <header className="safe-top relative z-10 mx-auto flex h-[calc(4rem+env(safe-area-inset-top))] w-full max-w-6xl items-center justify-between px-5 sm:px-8">
+      <header className="safe-top relative z-10 mx-auto flex h-[calc(4rem+env(safe-area-inset-top))] w-full max-w-6xl items-center justify-between pr-safe-5 pl-safe-5 sm:pr-safe-8 sm:pl-safe-8">
         <div className="flex items-center gap-2.5">
           <VaultMark className="h-9 w-9" />
           <Wordmark className="text-[1.05rem]" />
@@ -130,7 +130,7 @@ export default function LoginPage() {
         <ThemeToggle />
       </header>
 
-      <main className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 content-center items-center gap-5 px-5 pb-6 sm:px-8 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
+      <main className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 content-center items-center gap-5 pr-safe-5 pb-6 pl-safe-5 sm:pr-safe-8 sm:pl-safe-8 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
         {/* Dial first on phones (above the fold), right column on desktop. */}
         <div className="order-1 lg:order-2 flex justify-center">
           <VaultDial unlocking={signingIn} className="w-[min(56vw,16rem)] sm:w-[min(60vw,20rem)] lg:w-[min(38vw,30rem)] animate-[rise_0.9s_cubic-bezier(.2,.8,.2,1)_both]" />

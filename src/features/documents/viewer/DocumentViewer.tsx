@@ -38,7 +38,7 @@ export default function DocumentViewer({
       <DialogContent
         showCloseButton={false}
         // Full screen, not the centred card the other dialogs use.
-        className="top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-background/95 p-0 shadow-none sm:max-w-none"
+        className="top-0 left-0 flex h-dvh max-h-none w-screen max-w-none overflow-visible translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-background/95 p-0 shadow-none sm:max-w-none"
         // Keep focus off the first toolbar button: its tooltip would pop up on open.
         onOpenAutoFocus={(e) => e.preventDefault()}
       >

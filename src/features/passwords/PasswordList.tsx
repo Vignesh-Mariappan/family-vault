@@ -73,7 +73,7 @@ export default function PasswordList({ passwords, onDelete }: { passwords: Login
       </ul>
 
       {!isMobile && (
-        <div className="sticky top-20 sm:col-span-3">
+        <div className="sticky top-[calc(env(safe-area-inset-top)+5rem)] sm:col-span-3">
           {selected ? (
             <PasswordDetails key={selected.id} password={selected} compact={false} onDelete={handleDelete} />
           ) : (
@@ -86,7 +86,7 @@ export default function PasswordList({ passwords, onDelete }: { passwords: Login
 
       {isMobile && selected && (
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogContent className="p-0 overflow-hidden" aria-describedby={undefined}>
+          <DialogContent className="p-0" aria-describedby={undefined}>
             <DialogTitle className="sr-only">{selected.website}</DialogTitle>
             <PasswordDetails key={selected.id} password={selected} compact onDelete={handleDelete} />
           </DialogContent>

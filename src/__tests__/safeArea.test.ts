@@ -58,6 +58,14 @@ describe("Safe-area padding", () => {
     expect(arbitrary).toEqual([]);
   });
 
+  it("caps a centred dialog to the screen between the status bar and the home indicator", () => {
+    // Uncapped, a tall dialog (Change passphrase, Share, a login's details) ran
+    // under the Dynamic Island in landscape or on a small phone, with no way to scroll.
+    const dialog = readFileSync(path.join(SRC, "components/ui/dialog.tsx"), "utf8");
+    expect(dialog).toMatch(/max-h-\[calc\(100dvh-env\(safe-area-inset-top\)-env\(safe-area-inset-bottom\)-[^\]\s]+\)\]/);
+    expect(dialog).toContain("overflow-y-auto");
+  });
+
   it("is never combined with padding on the same side, at any breakpoint", () => {
     const found = classStrings();
     // The viewer, the app header and dock, the welcome scenes: all checked.
