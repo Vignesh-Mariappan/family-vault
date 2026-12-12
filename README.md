@@ -101,6 +101,12 @@ These run in the Vercel Function `api/membership.ts` with the Firebase Admin SDK
 3. Paste the copied address into a private window. ✅ It now shows an error instead of the file.
 4. As the Admin, open the same file in the app. ✅ It still opens.
 
+## Backups
+
+Three layers: Firestore backups (daily, weekly) and 30-day soft delete for files in the app's project, and a nightly copy of the database and every file in a **separate backup project** that pulls them, so nothing in the app's project can delete it. Set up once from Google Cloud Shell with `scripts/backup/setup-in-project.sh` and `scripts/backup/setup-offsite.sh`; check health with `scripts/backup/status.sh`. Setup order, costs, restores and the quarterly drill: [docs/BACKUPS.md](./docs/BACKUPS.md).
+
+Rules when changing the app: any new Firestore collection or Storage folder must be checked against the backup scope in docs/BACKUPS.md, and any change to a retention period must update the privacy sentence there ("Deleted data may remain in backups for up to 4 months and is then permanently erased.").
+
 ## Install on your phone (PWA)
 
 FamilyVault is an installable web app. It needs to be served over HTTPS (any Vercel deployment is).
@@ -134,3 +140,4 @@ The installed app opens full screen with its own icon. When a new version is dep
 * [PLAN.md](./PLAN.md): what changed, known issues, roadmap
 * [CLAUDE.md § Design system](./CLAUDE.md#design-system-signal): tokens, hues, typography and UI rules
 * [docs/firestore-data-model.txt](./docs/firestore-data-model.txt): Firestore and Storage layout
+* [docs/BACKUPS.md](./docs/BACKUPS.md): backups, restores, the daily check and the quarterly drill

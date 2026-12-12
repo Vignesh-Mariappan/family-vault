@@ -18,6 +18,7 @@ FamilyVault: a React 19 + Vite 7 + TypeScript (strict) SPA where a family stores
 | `npm test` | Vitest, once (jsdom, in-memory Firebase fake, ~10 s) |
 | `npm run test:coverage` | Same, with v8 coverage summary |
 | `npm run check` | typecheck + lint + test: run this before every commit |
+| `npm run lint:shell` | shellcheck on `scripts/backup/*.sh` (needs `shellcheck` installed) |
 | `npm run test:rules` | Firestore + Storage security rules against the real emulators (`rules-tests/`, needs Java 11+). Run it whenever `firestore.rules`, `storage.rules` or a Firestore write changes |
 
 Env (`.env.local`, never committed): `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_ENCRYPTION_KEY` (legacy only: public, see "Password vault"). Tests need none of them.
@@ -120,6 +121,15 @@ Dark is the default (`<html class="dark">` in index.html); light is a warm paper
 * Welcome: `completeSignIn`'s join branch calls `markWelcome(uid)` (`lib/welcome.ts`, a tiny store over `STORAGE_KEYS.welcomePending`); Layout lazy-loads `WelcomeCelebration` for that uid until it's dismissed. `m` only, timings in seconds at the top of the file; reduced motion jumps to the final frame. `npm run demo` with `?welcome` replays it.
 * Family storage (Profile): `useFamilyStats(owners)` (hooks/useVaultStats.ts) sums `selectStats` over every member's vault and the Household, from the store, like `useUserProfiles`. Members' passwords are private, so neither it nor Home counts them. Firebase has no client usage API (Cloud Monitoring is bucket-wide and a day late), so sizes come from the records. It costs Profile one listener (the Household), shared with Home's.
 * Icons are in `public/icons/` (any, maskable, apple-touch, favicon), drawn from the vault mark. `vercel.json` routes `/__/auth|firebase/*` to the proxy first, then sends unknown paths to index.html except `/api/*`, `/__/*`, `/assets/*`, `sw.js` and the manifest (tested in `pwa.signin.test.ts`), with no-cache headers on `sw.js`.
+
+## Backups
+
+Three layers, set up by scripts run in Cloud Shell, not by the app: Firestore scheduled backups and Storage soft delete in the main project, plus a nightly off-site copy that a separate backup project *pulls* (Firestore export at 02:00 IST, Storage Transfer of the bucket at 03:00 IST). The main project holds no right to delete or overwrite anything there. Everything is in [docs/BACKUPS.md](docs/BACKUPS.md); the scripts are `scripts/backup/` (shared settings and retention numbers in `lib.sh`), tested in `src/__tests__/backup.scripts.test.ts` with a fake `gcloud` (`scripts/backup/test/fake-gcloud.cjs`).
+
+* **A new Firestore collection or Storage folder** must be checked against the backup scope (docs/BACKUPS.md, architecture and restores) in the same change. Exports and the file copy take everything by default, but restore steps and the drill name collections and folders.
+* **A change to any retention** (in `scripts/backup/lib.sh` or the docs) must update the retention table and the privacy sentence ("Deleted data may remain in backups for up to 4 months and is then permanently erased.") in docs/BACKUPS.md in the same change.
+* The scripts must stay `shellcheck`-clean (`npm run lint:shell`, needs shellcheck installed), idempotent, and must never grant an identity of the main project anything in the backup project except the Firestore agent's add-only export role (the tests and `status.sh` enforce this).
+* The app (client and `api/` functions) never talks to the backup project, and its service account must never get a role there: that separation is the point of Layer 3.
 
 ## Testing
 
