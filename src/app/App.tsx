@@ -8,16 +8,17 @@ import HomePage from "@/features/family/HomePage";
 import PasswordVaultSkeleton from "@/features/passwords/PasswordVaultSkeleton";
 import Layout from "./Layout";
 import { AppToaster } from "./AppToaster";
+import { lazyChunks } from "./lazyChunks";
 
 // Route-level code splitting: the first screen (Login or Home) ships in the
 // main bundle; everything else loads when first visited.
-const ProfilePage = lazy(() => import("@/features/family/ProfilePage"));
-const PasswordVaultPage = lazy(() => import("@/features/passwords/PasswordVaultPage"));
-const CategoriesPage = lazy(() => import("@/features/categories/CategoriesPage"));
-const CategoryDocumentsPage = lazy(() => import("@/features/documents/CategoryDocumentsPage"));
-const CustomCategoryDocumentsPage = lazy(() => import("@/features/documents/CustomCategoryDocumentsPage"));
+const ProfilePage = lazy(lazyChunks.ProfilePage);
+const PasswordVaultPage = lazy(lazyChunks.PasswordVaultPage);
+const CategoriesPage = lazy(lazyChunks.CategoriesPage);
+const CategoryDocumentsPage = lazy(lazyChunks.CategoryDocumentsPage);
+const CustomCategoryDocumentsPage = lazy(lazyChunks.CustomCategoryDocumentsPage);
 
-const loadMotionFeatures = () => import("@/lib/motionFeatures").then((m) => m.default);
+const loadMotionFeatures = () => lazyChunks.motionFeatures().then((m) => m.default);
 
 export default function App() {
   return (

@@ -6,7 +6,18 @@
 import { Profiler, type ReactNode } from "react";
 import { render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { beforeAll } from "vitest";
 import App from "@/app/App";
+import { lazyChunks } from "@/app/lazyChunks";
+
+// Load the app's on-demand modules once per test file, before its first test.
+// A cold route compiles in 0.3 s, and in over 1 s on a busy machine: that came
+// out of the first findBy*'s 1 s budget and made it flaky. React.lazy still
+// suspends as in the app; it just resolves at once. (Registers for every file
+// that imports renderApp, i.e. every file that mounts the app.)
+beforeAll(async () => {
+  await Promise.all(Object.values(lazyChunks).map((load) => load()));
+});
 
 export const commits = { count: 0, duration: 0 };
 

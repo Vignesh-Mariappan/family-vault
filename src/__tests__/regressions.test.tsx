@@ -88,6 +88,9 @@ describe("password vault", () => {
     await user.type(screen.getByLabelText("Password"), "pw");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // The drawer closes once the write commits; the login is listed only after
+    // the snapshot arrives and it's decrypted. Wait for that, not the drawer.
+    await waitFor(() => within(screen.getByRole("list", { name: "Saved logins" })).getByText(website));
   };
 
   it("keeps the add form's labels on its own inputs once a password is shown (no duplicate ids)", async () => {

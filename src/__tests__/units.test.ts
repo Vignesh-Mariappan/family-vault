@@ -119,4 +119,19 @@ describe("password encryption", () => {
     expect(decryptPassword(legacy)).toBe("légacy ✓");
     expect(CryptoJS.AES.decrypt(encryptPassword("forward"), key).toString(CryptoJS.enc.Utf8)).toBe("forward");
   });
+
+  // Regression: crypto-js makes up a random salt for input without the
+  // "Salted__" header, and only reads (never checks) the padding's last byte,
+  // so about 1 in 200 of these "decrypted" to valid UTF-8 garbage. The
+  // migration then moved that garbage into the vault as the password instead
+  // of stopping (and "stops, changing nothing" in vault.crypto.test.ts flaked).
+  it("never returns garbage for text that isn't a crypto-js ciphertext under the legacy key", () => {
+    const wrongKey = (plain: string) => CryptoJS.AES.encrypt(plain, "some-other-key").toString();
+    const accepted = Array.from({ length: 2_000 }, (_, i) => [
+      decryptPassword("not-crypto-js"),
+      decryptPassword(wrongKey(`pw${i}`)),
+      decryptPassword(encryptPassword("hunter2").slice(0, -4)), // truncated
+    ]).flat().filter(Boolean);
+    expect(accepted).toEqual([]);
+  });
 });

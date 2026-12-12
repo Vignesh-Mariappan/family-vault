@@ -16,13 +16,24 @@ const signIn = async () => {
   return user;
 };
 
+/**
+ * The scene opens as soon as sign-in marks it (after the first lazy load,
+ * which React reveals no sooner than 300 ms); its title names people only once
+ * their profiles arrive. Wait for each step in turn, not both in one budget.
+ */
+const celebration = async (title: string) => {
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() => expect(dialog).toHaveAccessibleName(title));
+  return dialog;
+};
+
 describe("Welcome celebration for an invited member", () => {
   it("greets them by name into the family's vault, once", async () => {
     seedFamily({ signIn: false, invites: ["newbie@example.com"] });
     authState.popupUser = NEWBIE;
     const user = await signIn();
 
-    const dialog = await screen.findByRole("dialog", { name: "Welcome, New" });
+    const dialog = await celebration("Welcome, New");
     expect(within(dialog).getByText("Ally's Family Vault")).toBeInTheDocument();
     expect(await within(dialog).findByText("Ally, Bob Member and Carol Member are already inside.")).toBeInTheDocument();
     expect(localStorage.getItem(STORAGE_KEYS.welcomePending)).toBe("newbie");
@@ -40,7 +51,7 @@ describe("Welcome celebration for an invited member", () => {
     db.update(`families/${FAMILY_ID}`, { name: "The Mariappans" });
     authState.popupUser = NEWBIE;
     const user = await signIn();
-    const dialog = await screen.findByRole("dialog", { name: "Welcome, New" });
+    const dialog = await celebration("Welcome, New");
     expect(await within(dialog).findByText("The Mariappans")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /welcome/i })).not.toBeInTheDocument());
@@ -70,7 +81,7 @@ describe("Welcome celebration for an invited member", () => {
     localStorage.setItem(STORAGE_KEYS.welcomePending, ALICE.uid);
     authControl.setUser(ALICE);
     renderApp("/");
-    expect(await screen.findByRole("dialog", { name: "Welcome, Ally" })).toBeInTheDocument();
+    expect(await celebration("Welcome, Ally")).toBeInTheDocument();
   });
 });
 
@@ -79,7 +90,7 @@ describe("Vault created celebration for someone who starts a family", () => {
     authState.popupUser = NEWBIE; // invited nowhere: becomes the Admin of a new family
     const user = await signIn();
 
-    const dialog = await screen.findByRole("dialog", { name: "New Bie's Family Vault" });
+    const dialog = await celebration("New Bie's Family Vault");
     expect(dialog).toHaveAccessibleDescription("It's yours, New. You hold the keys.");
     expect(within(dialog).getByText(/you're the admin/i)).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: /welcome/i })).not.toBeInTheDocument();
@@ -103,7 +114,7 @@ describe("Vault created celebration for someone who starts a family", () => {
   ])("%s takes them straight there", async (step, landed) => {
     authState.popupUser = NEWBIE;
     const user = await signIn();
-    const dialog = await screen.findByRole("dialog", { name: "New Bie's Family Vault" });
+    const dialog = await celebration("New Bie's Family Vault");
     await user.click(await within(dialog).findByRole("button", { name: step }));
     expect(await landed()).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -113,7 +124,7 @@ describe("Vault created celebration for someone who starts a family", () => {
   it("Escape skips it, and it doesn't come back", async () => {
     authState.popupUser = NEWBIE;
     const user = await signIn();
-    await screen.findByRole("dialog", { name: "New Bie's Family Vault" });
+    await celebration("New Bie's Family Vault");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(localStorage.getItem(STORAGE_KEYS.welcomePending)).toBeNull();
@@ -133,7 +144,7 @@ describe("Vault created celebration for someone who starts a family", () => {
     markWelcome(ALICE.uid, "create");
     authControl.setUser(ALICE);
     renderApp("/");
-    expect(await screen.findByRole("dialog", { name: "Ally's Family Vault" })).toBeInTheDocument();
+    expect(await celebration("Ally's Family Vault")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: /welcome/i })).not.toBeInTheDocument();
   });
 
@@ -141,7 +152,7 @@ describe("Vault created celebration for someone who starts a family", () => {
     seedFamily({ signIn: false, invites: ["newbie@example.com"] });
     authState.popupUser = NEWBIE;
     await signIn();
-    expect(await screen.findByRole("dialog", { name: "Welcome, New" })).toBeInTheDocument();
+    expect(await celebration("Welcome, New")).toBeInTheDocument();
     expect(screen.queryByText(/you're the admin/i)).not.toBeInTheDocument();
   });
 });

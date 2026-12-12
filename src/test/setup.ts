@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure, getConfig } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { resetFakeFirebase } from "./fakeFirebase";
 import { fakeHouseholdFetch, householdApi } from "./fakeHouseholdApi";
@@ -62,6 +62,25 @@ URL.revokeObjectURL ??= () => {};
 const noAnimations = document.createElement("style");
 noAnimations.textContent = "*, *::before, *::after { animation: none !important; animation-name: none !important; }";
 document.head.appendChild(noAnimations);
+
+// ---- Testing Library ---------------------------------------------------------
+// A findBy*/waitFor re-runs its query every 50 ms and on every DOM mutation, and
+// by default each miss pretty-prints the whole page into an error it then
+// throws away: tens of ms per React commit on a big page, on the same thread as
+// the render being waited for, so under load the wait starved what it waited
+// on. Retries (which Testing Library flags) get the bare message; the page is
+// still printed once if the wait times out (waitFor's onTimeout) or a getBy* fails.
+const elementErrorWithPage = getConfig().getElementError;
+configure({
+  getElementError: (message, container) => {
+    if (!(getConfig() as { _disableExpensiveErrorDiagnostics?: boolean })._disableExpensiveErrorDiagnostics) {
+      return elementErrorWithPage(message, container);
+    }
+    const error = new Error(message ?? "");
+    error.name = "TestingLibraryElementError"; // waitFor keeps the caller's stack trace for these
+    return error;
+  },
+});
 
 // ---- the invite email endpoint (api/send-invite.ts) ------------------------
 /** Requests the app made to /api/send-invite. Set `status` to make it fail. */

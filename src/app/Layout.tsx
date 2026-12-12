@@ -6,10 +6,11 @@ import Header from "@/components/layout/Header";
 import FamilyChangeNotice from "@/features/family/FamilyChangeNotice";
 import { useAuthUser } from "@/hooks/useAuth";
 import { clearWelcome, useWelcomePending } from "@/lib/welcome";
+import { lazyChunks } from "./lazyChunks";
 
 // Each is seen once (lib/welcome.ts), so each is loaded only then.
-const WelcomeCelebration = lazy(() => import("@/features/family/WelcomeCelebration"));
-const VaultCreatedCelebration = lazy(() => import("@/features/family/VaultCreatedCelebration"));
+const WelcomeCelebration = lazy(lazyChunks.WelcomeCelebration);
+const VaultCreatedCelebration = lazy(lazyChunks.VaultCreatedCelebration);
 
 function Welcome() {
   const pending = useWelcomePending(useAuthUser()?.uid);
