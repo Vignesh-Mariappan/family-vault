@@ -122,7 +122,7 @@ export default function LoginPage() {
     <div className="relative min-h-dvh overflow-hidden flex flex-col">
       <div className="app-canvas" />
 
-      <header className="safe-top relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-5 sm:px-8 h-16">
+      <header className="safe-top relative z-10 mx-auto flex h-[calc(4rem+env(safe-area-inset-top))] w-full max-w-6xl items-center justify-between px-5 sm:px-8">
         <div className="flex items-center gap-2.5">
           <VaultMark className="h-9 w-9" />
           <Wordmark className="text-[1.05rem]" />

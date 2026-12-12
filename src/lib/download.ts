@@ -1,11 +1,8 @@
 import { toast } from "sonner";
+import { fetchStoredFileBlob } from "@/lib/fileFetch";
 import type { StoredDocument, StoredFile } from "@/types";
 
-const fetchBlob = async (file: Pick<StoredFile, "name" | "url">) => {
-  const response = await fetch(file.url);
-  if (!response.ok) throw new Error(`Failed to fetch ${file.name}: ${response.statusText}`);
-  return response.blob();
-};
+const fetchBlob = (file: Pick<StoredFile, "url">) => fetchStoredFileBlob(file);
 
 const saveBlob = (blob: Blob, filename: string) => {
   const url = URL.createObjectURL(blob);

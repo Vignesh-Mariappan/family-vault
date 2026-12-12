@@ -279,6 +279,15 @@ export const storageControl = {
   failUpload: (_path: string) => false,
   /** Return true to make deleting this path fail (as if offline). */
   failDelete: (_path: string) => false,
+  /**
+   * How a `fetch` of this download URL fails: an HTTP status (403 = a revoked
+   * token), "network" (the request never completes), or null to succeed.
+   */
+  failFetch: (_url: string): number | "network" | null => null,
+  /** Return a Storage error code to make an SDK read (getBlob) of this path fail. */
+  failRead: (_path: string): string | null => null,
+  /** Paths read through the SDK (getBlob), in order. */
+  sdkReads: [] as string[],
   objects,
 };
 
@@ -304,6 +313,15 @@ export const storage = {
     },
   }),
   getDownloadURL: async (ref: StorageRef) => `${URL_PREFIX}${encodeURIComponent(ref.fullPath)}`,
+  /** An SDK read, which goes through the security rules (not the URL's token). */
+  getBlob: async (ref: StorageRef) => {
+    storageControl.sdkReads.push(ref.fullPath);
+    const code = storageControl.failRead(ref.fullPath);
+    if (code) throw Object.assign(new Error(code), { code });
+    const object = objects.get(ref.fullPath);
+    if (!object) throw Object.assign(new Error("not found"), { code: "storage/object-not-found" });
+    return new Blob([new Uint8Array(object.size)], { type: object.type });
+  },
   deleteObject: async (ref: StorageRef) => {
     if (storageControl.failDelete(ref.fullPath)) throw Object.assign(new Error("offline"), { code: "storage/retry-limit-exceeded" });
     if (!objects.has(ref.fullPath)) throw Object.assign(new Error("not found"), { code: "storage/object-not-found" });
@@ -316,6 +334,9 @@ export const fakeUrl = (path: string) => `${URL_PREFIX}${encodeURIComponent(path
 /** `fetch` of a download URL: the object's bytes (zeros of its size), or 404 once it's deleted. */
 export const fakeStorageFetch = (url: string): Response | null => {
   if (!url.startsWith(URL_PREFIX)) return null;
+  const failure = storageControl.failFetch(url);
+  if (failure === "network") throw new TypeError("Load failed");
+  if (failure) return new Response("Denied", { status: failure });
   const object = objects.get(decodeURIComponent(url.slice(URL_PREFIX.length)));
   if (!object) return new Response("Not Found", { status: 404 });
   return new Response(new Uint8Array(object.size), { status: 200, headers: { "content-type": object.type } });
@@ -406,6 +427,9 @@ export const resetFakeFirebase = () => {
   firestoreControl.failNextCommit = false;
   storageControl.failUpload = () => false;
   storageControl.failDelete = () => false;
+  storageControl.failFetch = () => null;
+  storageControl.failRead = () => null;
+  storageControl.sdkReads = [];
   authListeners.clear();
   authState.currentUser = null;
   authState.popupUser = null;

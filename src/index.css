@@ -183,6 +183,38 @@
   }
 }
 
+/*
+ * Safe areas: the app draws under the status bar, the notch / Dynamic Island
+ * and the home indicator (viewport-fit=cover, black-translucent status bar),
+ * so anything at an edge pads itself by the inset. These are utilities, never
+ * @layer components rules: a component rule loses to any p-*, py-* or pt-* on
+ * the same element, which once hid the document viewer's buttons under the
+ * Dynamic Island. Checked in src/__tests__/safeArea.test.ts.
+ *
+ * safe-top / safe-bottom: the inset alone (bottom at least 0.75rem). They win
+ * over p-* and py-* on the same element.
+ * pt-safe-N, pb-safe-N, pl-safe-N, pr-safe-N: the inset plus spacing N, for
+ * bars that also need their own padding (pt-safe-2 = inset + 0.5rem).
+ */
+@utility safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+@utility safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+@utility pt-safe-* {
+  padding-top: calc(env(safe-area-inset-top) + --spacing(--value(number)));
+}
+@utility pb-safe-* {
+  padding-bottom: calc(env(safe-area-inset-bottom) + --spacing(--value(number)));
+}
+@utility pl-safe-* {
+  padding-left: calc(env(safe-area-inset-left) + --spacing(--value(number)));
+}
+@utility pr-safe-* {
+  padding-right: calc(env(safe-area-inset-right) + --spacing(--value(number)));
+}
+
 @layer components {
   /* The page canvas: a faint blueprint grid that fades out, a signal glow
      at the top and film grain, fixed behind everything. */
@@ -278,13 +310,6 @@
     animation: var(--animate-sheen);
     animation-delay: 1.2s;
     z-index: -1;
-  }
-
-  .safe-bottom {
-    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
-  }
-  .safe-top {
-    padding-top: env(safe-area-inset-top);
   }
 
   .no-scrollbar {

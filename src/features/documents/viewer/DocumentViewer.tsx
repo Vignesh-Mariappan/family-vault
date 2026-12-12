@@ -121,7 +121,8 @@ function ViewerBody({ document }: { document: StoredDocument }) {
 
   return (
     <div ref={rootRef} className="flex h-full min-h-0 flex-col">
-      <header className="safe-top flex items-center gap-2 border-b border-foreground/10 px-3 py-2 sm:gap-3 sm:px-5 sm:py-3">
+      {/* Clear of the status bar / Dynamic Island (portrait) and the notch side (landscape). */}
+      <header className="flex items-center gap-2 border-b border-foreground/10 pt-safe-2 pr-safe-3 pb-2 pl-safe-3 sm:gap-3 sm:pt-safe-3 sm:pr-safe-5 sm:pb-3 sm:pl-safe-5">
         <div className="min-w-0 flex-1">
           <DialogTitle className="truncate font-display text-base font-semibold sm:text-lg">{document.title}</DialogTitle>
           <DialogDescription className="truncate text-xs text-muted-foreground">
@@ -188,7 +189,7 @@ function ViewerBody({ document }: { document: StoredDocument }) {
         {index < files.length - 1 && <SideArrow direction={1} onClick={() => go(index + 1)} />}
       </div>
 
-      <footer className="safe-bottom flex flex-col items-center gap-3 border-t border-foreground/10 px-3 py-3">
+      <footer className="safe-bottom flex flex-col items-center gap-3 border-t border-foreground/10 pt-3 pr-safe-3 pl-safe-3">
         {previewable && (
           <div role="group" aria-label="Zoom" className="flex items-center gap-1 rounded-full border bg-surface-2/70 p-1">
             <Button variant="ghost" size="icon" className="h-9 w-9 cursor-pointer rounded-full" aria-label="Zoom out" disabled={zoom <= MIN_ZOOM + 0.001} onClick={zoomOut}>
@@ -241,7 +242,9 @@ function Stage({
   if (entry.status === "error")
     return (
       <StageMessage icon={<FileWarning className="h-6 w-6" />} title="Couldn't load this file">
-        <p className="max-w-xs text-sm text-muted-foreground">Check your connection and try again.</p>
+        <p className="max-w-xs text-sm text-muted-foreground">{entry.message}</p>
+        {/* Codes only, so a screenshot says exactly what failed. */}
+        <p className="max-w-xs font-mono text-[11px] text-muted-foreground/70">{entry.detail}</p>
         <Button variant="outline" className="mt-1 cursor-pointer" onClick={() => onRetry(file)}>
           <RotateCw className="mr-2 h-4 w-4" />
           Retry
@@ -284,7 +287,8 @@ function SideArrow({ direction, onClick }: { direction: 1 | -1; onClick: () => v
       className={cn(
         // Phones swipe (and have the thumbnails): arrows there would sit on the document.
         "panel absolute top-1/2 hidden h-11 w-11 -translate-y-1/2 cursor-pointer rounded-full shadow-xl sm:inline-flex",
-        direction < 0 ? "left-2 sm:left-4" : "right-2 sm:right-4"
+        // Clear of the notch in landscape.
+        direction < 0 ? "left-[max(1rem,env(safe-area-inset-left))]" : "right-[max(1rem,env(safe-area-inset-right))]"
       )}
     >
       <Icon className="h-5 w-5" />

@@ -145,6 +145,74 @@ describe("Document viewer", () => {
     expect(await within(viewer).findByRole("img", { name: "a.jpg" })).toBeInTheDocument();
   });
 
+  it("still opens a file whose saved link is dead, through Storage under the rules", async () => {
+    seedFamily();
+    seedMarks(["a.jpg"]);
+    // The URL's token was replaced (a removal from the family) and this record missed the rewrite.
+    storageControl.failFetch = (url) => (decodeURIComponent(url).endsWith("a.jpg") ? 403 : null);
+    const { viewer } = await openViewer();
+    expect(await within(viewer).findByRole("img", { name: "a.jpg" })).toBeInTheDocument();
+    expect(storageControl.sdkReads).toEqual(["documents/alice/PERSONAL/m/a.jpg"]);
+    expect(within(viewer).queryByText("Couldn't load this file")).not.toBeInTheDocument();
+  });
+
+  it("retries a dropped connection once before saying anything", async () => {
+    seedFamily();
+    seedMarks(["a.jpg"]);
+    let drops = 1; // an iOS home-screen app's first request after resuming
+    storageControl.failFetch = () => (drops-- > 0 ? "network" : null);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const { viewer } = await openViewer();
+    expect(await within(viewer).findByRole("img", { name: "a.jpg" })).toBeInTheDocument();
+    expect(storageFetches(fetchSpy).filter((u) => u.endsWith("a.jpg"))).toHaveLength(2);
+    expect(storageControl.sdkReads).toEqual([]);
+  });
+
+  it("never lets the browser cache a file", async () => {
+    seedFamily();
+    seedMarks(["a.jpg"]);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const { viewer } = await openViewer();
+    await within(viewer).findByRole("img", { name: "a.jpg" });
+    const calls = fetchSpy.mock.calls.filter(([u]) => String(u).startsWith("https://fake.storage/"));
+    expect(calls.length).toBeGreaterThan(0);
+    for (const [, init] of calls) expect(init?.cache).toBe("no-store");
+  });
+
+  it("says why a file can't be loaded", async () => {
+    seedFamily();
+    seedMarks(["gone.jpg", "denied.jpg", "offline.jpg"]);
+    storageControl.objects.delete("documents/alice/PERSONAL/m/gone.jpg");
+    storageControl.failFetch = (url) =>
+      decodeURIComponent(url).endsWith("denied.jpg") ? 403 : decodeURIComponent(url).endsWith("offline.jpg") ? "network" : null;
+    storageControl.failRead = (path) =>
+      path.endsWith("denied.jpg") ? "storage/unauthorized" : path.endsWith("offline.jpg") ? "storage/retry-limit-exceeded" : null;
+    const { user, viewer } = await openViewer();
+    expect(await within(viewer).findByText("This file is missing from storage. Someone may have deleted it.")).toBeInTheDocument();
+    await user.click(within(viewer).getByRole("button", { name: "Show denied.jpg" }));
+    expect(await within(viewer).findByText("You don't have access to this file any more.")).toBeInTheDocument();
+    // The codes behind it, for a screenshot: never the URL or its token.
+    expect(within(viewer).getByText("link: HTTP 403 · storage: storage/unauthorized")).toBeInTheDocument();
+    expect(viewer).not.toHaveTextContent(/fake\.storage|token/);
+    await user.click(within(viewer).getByRole("button", { name: "Show offline.jpg" }));
+    expect(await within(viewer).findByText("Check your connection and try again.", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(within(viewer).getByText("link: network (Load failed) · storage: storage/retry-limit-exceeded")).toBeInTheDocument();
+    expect(within(viewer).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("keeps the header clear of the notch and the footer clear of the home indicator", async () => {
+    seedFamily();
+    seedMarks();
+    const { viewer } = await openViewer();
+    const header = within(viewer).getByRole("heading", { name: "Marks" }).closest("header")!;
+    const footer = within(viewer).getByRole("button", { name: "Show a.pdf" }).closest("footer")!;
+    // Inset-aware padding, and nothing else on the same side that could override it.
+    expect(header).toHaveClass("pt-safe-2", "sm:pt-safe-3", "pl-safe-3", "pr-safe-3");
+    expect(footer).toHaveClass("safe-bottom", "pl-safe-3", "pr-safe-3");
+    expect([...header.classList].filter((c) => /^(?:[a-z]+:)?(?:p|py|pt)-/.test(c) && !c.includes("safe"))).toEqual([]);
+    expect([...footer.classList].filter((c) => /^(?:[a-z]+:)?(?:p|py|pb)-/.test(c) && !c.includes("safe"))).toEqual([]);
+  });
+
   it("explains a password-protected PDF and offers the download", async () => {
     seedFamily();
     seedMarks(["locked.pdf"]);
