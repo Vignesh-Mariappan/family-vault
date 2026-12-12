@@ -79,7 +79,7 @@ describe("Category documents page", () => {
     expect(screen.getAllByRole("button", { name: "Edit document" })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Delete document" })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "View files" })).toHaveLength(2);
-    // Zip download was removed: files are downloaded one by one from the viewer.
+    // Zip download lives in the viewer only, not in the row's buttons.
     expect(screen.queryByRole("button", { name: "Download as zip" })).not.toBeInTheDocument();
   });
 
@@ -118,8 +118,7 @@ describe("Category documents page", () => {
     const viewer = await screen.findByRole("dialog");
     expect(within(viewer).getByRole("heading", { name: "Marks" })).toBeInTheDocument();
     expect(await within(viewer).findByRole("img", { name: "a.jpg" })).toBeInTheDocument();
-    expect(within(viewer).getByRole("button", { name: "Download file" })).toBeInTheDocument();
-    expect(within(viewer).queryByRole("button", { name: /zip/i })).not.toBeInTheDocument();
+    expect(within(viewer).getByRole("button", { name: "Download all as zip" })).toBeInTheDocument();
   });
 
   it("uploads a new document from the drawer", async () => {

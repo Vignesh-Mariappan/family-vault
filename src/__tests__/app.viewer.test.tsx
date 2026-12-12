@@ -173,8 +173,9 @@ describe("Document viewer", () => {
     const { viewer } = await openViewer();
     expect(await within(viewer).findByText("Preview isn't available for this file")).toBeInTheDocument();
     expect(within(viewer).getByRole("button", { name: "Download" })).toBeInTheDocument();
-    // One file: no thumbnails, no position.
+    // One file: no thumbnails, no position, no zip of a single file.
     expect(within(viewer).queryByRole("navigation", { name: "Files" })).not.toBeInTheDocument();
+    expect(within(viewer).queryByRole("button", { name: "Download all as zip" })).not.toBeInTheDocument();
   });
 
   it("falls back to Download when the browser can't decode an image (HEIC outside Safari)", async () => {

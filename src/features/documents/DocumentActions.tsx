@@ -27,7 +27,7 @@ export interface DocumentActionHandlers {
 }
 
 /**
- * View (full-screen viewer) / Edit / Move / Share / Delete buttons for one document, shared by every
+ * View (full-screen viewer, which also downloads) / Edit / Move / Share / Delete buttons for one document, shared by every
  * view. Memoized: with stable handlers, a row re-renders only when its own
  * document (or the app-wide edit state) changes.
  */
