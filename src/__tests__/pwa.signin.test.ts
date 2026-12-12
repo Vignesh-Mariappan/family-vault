@@ -78,7 +78,7 @@ describe("vercel.json routing", () => {
     expect(proxy.source).toBe("/__/:area(auth|firebase)/:path*");
     expect(proxy.destination).toBe("/api/firebase-auth?area=:area&path=:path*");
   });
-  it.each(["/__/auth/handler", "/__/auth/iframe.js", "/__/firebase/init.json", "/api/firebase-auth", "/assets/index-x.js", "/sw.js", "/manifest.webmanifest"])(
+  it.each(["/__/auth/handler", "/__/auth/iframe.js", "/__/firebase/init.json", "/api/firebase-auth", "/assets/index-x.js", "/pdfjs/6.5.438/wasm/openjpeg.wasm", "/sw.js", "/manifest.webmanifest"])(
     "does not serve index.html for %s",
     (path) => expect(spaPattern.test(path)).toBe(false)
   );

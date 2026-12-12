@@ -25,9 +25,12 @@ type Prepared = { status: "loading" } | { status: "ready"; file: File } | { stat
 export const ShareDocumentDialog = memo(function ShareDocumentDialog({
   document,
   className,
+  initialUrl,
 }: {
   document: StoredDocument;
   className: string;
+  /** Start with only this file ticked (the viewer's current file); default: all of them. */
+  initialUrl?: string;
 }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
@@ -49,7 +52,7 @@ export const ShareDocumentDialog = memo(function ShareDocumentDialog({
       </Tooltip>
       {/* Radix unmounts the content when closed: every opening starts fresh, and closing aborts downloads. */}
       <DialogContent className="sm:max-w-[425px]">
-        <ShareBody document={document} onShared={close} />
+        <ShareBody document={document} initialUrl={initialUrl} onShared={close} />
       </DialogContent>
     </Dialog>
   );
@@ -57,10 +60,12 @@ export const ShareDocumentDialog = memo(function ShareDocumentDialog({
 
 const NO_FILES: StoredFile[] = [];
 
-function ShareBody({ document, onShared }: { document: StoredDocument; onShared: () => void }) {
+function ShareBody({ document, initialUrl, onShared }: { document: StoredDocument; initialUrl?: string; onShared: () => void }) {
   const files = document.files ?? NO_FILES;
-  // One file: nothing to choose. Several: start with all, the common case.
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(files.map((f) => f.url)));
+  // From a row: all files, the common case. From the viewer: the file on screen.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() =>
+    new Set(initialUrl && files.some((f) => f.url === initialUrl) ? [initialUrl] : files.map((f) => f.url))
+  );
   const [prepared, setPrepared] = useState<Readonly<Record<string, Prepared>>>({});
   const [sharing, setSharing] = useState(false);
   const controller = useRef<AbortController | null>(null);

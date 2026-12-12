@@ -106,18 +106,17 @@ describe("Category documents page", () => {
     expect(screen.getByRole("button", { name: "Upload Document" })).toBeInTheDocument();
   });
 
-  it("lists a document's files in the View dialog", async () => {
+  it("opens a document's files in the viewer", async () => {
     seedFamily();
-    db.update("users/alice", { "documents.PERSONAL": [storedDoc("alice", "PERSONAL", "m", "Marks", ["a.pdf", "b.jpg"])] });
+    db.update("users/alice", { "documents.PERSONAL": [storedDoc("alice", "PERSONAL", "m", "Marks", ["a.jpg", "b.jpg"])] });
     const user = userEvent.setup();
     renderApp("/categories/alice/personal");
     await screen.findByText("Marks");
     await user.click(screen.getByRole("button", { name: "View files" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Marks - Files")).toBeInTheDocument();
-    expect(within(dialog).getByText("2 files")).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "a.pdf" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Download All" })).toBeInTheDocument();
+    const viewer = await screen.findByRole("dialog");
+    expect(within(viewer).getByRole("heading", { name: "Marks" })).toBeInTheDocument();
+    expect(await within(viewer).findByRole("img", { name: "a.jpg" })).toBeInTheDocument();
+    expect(within(viewer).getByRole("button", { name: "Download all as zip" })).toBeInTheDocument();
   });
 
   it("uploads a new document from the drawer", async () => {
