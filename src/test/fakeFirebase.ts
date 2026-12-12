@@ -313,6 +313,14 @@ export const storage = {
 
 export const fakeUrl = (path: string) => `${URL_PREFIX}${encodeURIComponent(path)}`;
 
+/** `fetch` of a download URL: the object's bytes (zeros of its size), or 404 once it's deleted. */
+export const fakeStorageFetch = (url: string): Response | null => {
+  if (!url.startsWith(URL_PREFIX)) return null;
+  const object = objects.get(decodeURIComponent(url.slice(URL_PREFIX.length)));
+  if (!object) return new Response("Not Found", { status: 404 });
+  return new Response(new Uint8Array(object.size), { status: 200, headers: { "content-type": object.type } });
+};
+
 // ---------------------------------------------------------------- auth ---
 
 export type FakeUser = { uid: string; email: string | null; displayName: string | null; photoURL: string | null };
