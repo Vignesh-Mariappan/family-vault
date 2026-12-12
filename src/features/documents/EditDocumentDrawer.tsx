@@ -15,6 +15,7 @@ import type { DocumentEdit } from "@/services/documents/documents.service";
 import type { StoredDocument } from "@/types";
 import { formatBytes } from "@/lib/format";
 import { readCompressPreference, saveCompressPreference } from "./documentView";
+import { MAX_FILES_PER_DOCUMENT, tooManyFilesMessage } from "@/config/documents";
 
 /**
  * Bottom drawer to edit one document: rename it, remove some of its files
@@ -67,7 +68,8 @@ export function EditDocumentDrawer({
   const titleError = trimmedTitle ? "" : "Enter a document title.";
   // Kept existing files + new files: the document must never end up empty.
   const totalCount = keptCount + newFiles.length;
-  const canSave = !titleError && totalCount > 0 && changed && !editInProgress;
+  const tooMany = totalCount > MAX_FILES_PER_DOCUMENT;
+  const canSave = !titleError && totalCount > 0 && !tooMany && changed && !editInProgress;
 
   const toggleRemoved = (url: string) =>
     setRemovedUrls((prev) => {
@@ -218,6 +220,12 @@ export function EditDocumentDrawer({
               title="Compress new documents before uploading"
               description="Photos are resized to print quality, PDFs are compressed without any loss, and signed PDFs are never changed."
             />
+          )}
+
+          {tooMany && (
+            <p className="rounded-2xl bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">
+              {tooManyFilesMessage(totalCount)}
+            </p>
           )}
 
           {editInProgress && (

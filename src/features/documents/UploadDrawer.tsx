@@ -13,6 +13,7 @@ import { DropZone, Field, SwitchRow } from "@/components/FormBits";
 import { formatBytes } from "@/lib/format";
 
 import { readCompressPreference, saveCompressPreference } from "./documentView";
+import { MAX_FILES_PER_DOCUMENT, tooManyFilesMessage } from "@/config/documents";
 
 export function UploadDrawer({
   open,
@@ -32,6 +33,9 @@ export function UploadDrawer({
     setCompress(checked);
     saveCompressPreference(checked);
   };
+
+  const fileCount = files?.length ?? 0;
+  const tooMany = fileCount > MAX_FILES_PER_DOCUMENT;
 
   const handleSubmit = () => {
     void onSubmit(title, Array.from(files || []), compress);
@@ -90,6 +94,12 @@ export function UploadDrawer({
             />
           )}
 
+          {tooMany && (
+            <p className="rounded-2xl bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">
+              {tooManyFilesMessage(fileCount)}
+            </p>
+          )}
+
           <Field label="Title" htmlFor="upload-title">
             <Input id="upload-title" placeholder="Enter document title" value={title} onChange={(e) => setTitle(e.target.value)} />
           </Field>
@@ -106,7 +116,7 @@ export function UploadDrawer({
             <X />
             Cancel
           </Button>
-          <Button className="flex-[2] cursor-pointer" onClick={handleSubmit} disabled={!title || !files || files.length === 0}>
+          <Button className="flex-[2] cursor-pointer" onClick={handleSubmit} disabled={!title || fileCount === 0 || tooMany}>
             <Send />
             Submit
           </Button>

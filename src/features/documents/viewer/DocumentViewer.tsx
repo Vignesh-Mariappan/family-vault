@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, CloudDownload, Download, FileImage, FileQuestion, FileText, FileWarning, Loader2, Minus, Plus, RotateCw, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, CloudDownload, Download, FileQuestion, FileWarning, Loader2, Minus, Plus, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -9,6 +9,8 @@ import { canShareFiles } from "@/lib/share";
 import { cn } from "@/lib/utils";
 import type { StoredDocument, StoredFile } from "@/types";
 import { ShareDocumentDialog } from "../ShareDocumentDialog";
+import { AllFilesDialog, ALL_FILES_FROM } from "./AllFilesDialog";
+import { ThumbnailStrip } from "./ThumbnailStrip";
 import { useFileCache, type FileEntry } from "./useFileCache";
 import { MAX_ZOOM, MIN_ZOOM, useElementSize, useZoom } from "./useZoom";
 import { isImage, isPdf } from "./fileKinds";
@@ -38,8 +40,12 @@ export default function DocumentViewer({
         showCloseButton={false}
         // Full screen, not the centred card the other dialogs use.
         className="top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-background/95 p-0 shadow-none sm:max-w-none"
-        // Keep focus off the first toolbar button: its tooltip would pop up on open.
-        onOpenAutoFocus={(e) => e.preventDefault()}
+        // Focus the viewer itself, not its first toolbar button (whose tooltip would pop
+        // up). Leaving focus on the View button behind it would mute ← → until a click.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus();
+        }}
       >
         <ViewerBody document={document} />
       </DialogContent>
@@ -116,6 +122,9 @@ function ViewerBody({ document }: { document: StoredDocument }) {
     if (current) setUndecodable((s) => new Set(s).add(current.url));
   }, [current]);
 
+  const caption = current
+    ? [current.name, formatBytes(current.size || 0, 1), files.length > 1 ? `${index + 1} of ${files.length}` : null].filter(Boolean).join(" · ")
+    : "";
   const previewable =
     current && entry?.status === "ready" && !undecodable.has(current.url) && (isPdf(current) || isImage(current));
 
@@ -124,18 +133,16 @@ function ViewerBody({ document }: { document: StoredDocument }) {
       <header className="safe-top flex items-center gap-2 border-b border-foreground/10 px-3 py-2 sm:gap-3 sm:px-5 sm:py-3">
         <div className="min-w-0 flex-1">
           <DialogTitle className="truncate font-display text-base font-semibold sm:text-lg">{document.title}</DialogTitle>
-          <DialogDescription className="truncate text-xs text-muted-foreground">
+          <DialogDescription className="text-xs text-muted-foreground">
             {current ? (
               <>
-                {current.name} · <span className="figure">{formatBytes(current.size || 0, 1)}</span>
-                {files.length > 1 && (
-                  <>
-                    {" · "}
-                    <span className="figure">
-                      {index + 1} of {files.length}
-                    </span>
-                  </>
-                )}
+                {/* Screen readers get one plain line; the visible one is laid out so only the
+                    name shortens and size and "25 of 40" always show, even on a phone. */}
+                <span className="sr-only">{caption}</span>
+                <span aria-hidden className="flex min-w-0 whitespace-pre">
+                  <span className="truncate">{current.name}</span>
+                  <span className="figure shrink-0">{caption.slice(current.name.length)}</span>
+                </span>
               </>
             ) : (
               "No files"
@@ -203,11 +210,12 @@ function ViewerBody({ document }: { document: StoredDocument }) {
           </div>
         )}
         {files.length > 1 && (
-          <nav aria-label="Files" className="flex max-w-full gap-2 overflow-x-auto px-1 pb-1">
-            {files.map((file, i) => (
-              <Thumbnail key={file.url} file={file} index={i} active={i === index} entry={entries[file.url]} onSelect={go} />
-            ))}
-          </nav>
+          <div className="flex max-w-full items-center gap-2">
+            <ThumbnailStrip files={files} index={index} entries={entries} load={load} onSelect={go} />
+            {files.length > ALL_FILES_FROM && (
+              <AllFilesDialog title={document.title} files={files} index={index} entries={entries} load={load} onSelect={go} />
+            )}
+          </div>
         )}
       </footer>
     </div>
@@ -291,38 +299,3 @@ function SideArrow({ direction, onClick }: { direction: 1 | -1; onClick: () => v
     </Button>
   );
 }
-
-const Thumbnail = memo(function Thumbnail({
-  file,
-  index,
-  active,
-  entry,
-  onSelect,
-}: {
-  file: StoredFile;
-  index: number;
-  active: boolean;
-  entry: FileEntry | undefined;
-  onSelect: (index: number) => void;
-}) {
-  const Icon = isImage(file) ? FileImage : FileText;
-  return (
-    <button
-      type="button"
-      aria-label={`Show ${file.name}`}
-      aria-current={active ? "true" : undefined}
-      onClick={() => onSelect(index)}
-      className={cn(
-        "relative grid h-14 w-14 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-xl border-2 bg-secondary transition-colors",
-        active ? "border-primary" : "border-transparent opacity-70 hover:opacity-100"
-      )}
-    >
-      {entry?.status === "ready" && isImage(file) ? (
-        <img src={entry.objectUrl} alt="" draggable={false} className="h-full w-full object-cover" />
-      ) : (
-        <Icon className="h-5 w-5 text-muted-foreground" aria-hidden />
-      )}
-      <span className="figure absolute right-1 bottom-0.5 text-[10px] font-semibold text-muted-foreground">{index + 1}</span>
-    </button>
-  );
-});

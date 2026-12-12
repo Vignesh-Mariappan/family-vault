@@ -86,6 +86,14 @@ describe("Document viewer", () => {
     expect(pdf.destroyed).toBeGreaterThan(0); // pdf.js documents are freed
   });
 
+  it("takes ← → straight after opening, before anything in the viewer is clicked", async () => {
+    seedFamily();
+    seedMarks();
+    const { user, viewer } = await openViewer();
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(viewer).toHaveAccessibleDescription(/^b\.jpg ·/));
+  });
+
   it("swipes between files on a touch screen", async () => {
     seedFamily();
     seedMarks();

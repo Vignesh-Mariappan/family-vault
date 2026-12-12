@@ -76,7 +76,11 @@ export function seedDemo() {
         doc("maya", "PROFESSIONAL", "Offer letter", [["offer.pdf", 300_000]], 300),
         doc("maya", "PROFESSIONAL", "Payslips 2026", [["jan.pdf", 120_000], ["feb.pdf", 118_000], ["mar.pdf", 121_000]], 2),
       ],
-      EDUCATIONAL: [doc("maya", "EDUCATIONAL", "MBA degree", [["degree.pdf", 3.4 * MB]], 900)],
+      EDUCATIONAL: [
+        doc("maya", "EDUCATIONAL", "MBA degree", [["degree.pdf", 3.4 * MB]], 900),
+        // 40 files: for the viewer's thumbnail strip and All files grid.
+        doc("maya", "EDUCATIONAL", "Certificates", [["Algorithms-certificate-01.jpg", 180_000], ["Design-certificate-02.jpg", 217_000], ["Finance-certificate-03.jpg", 254_000], ["Statistics-transcript-04.pdf", 420_000], ["Marketing-certificate-05.jpg", 328_000], ["Leadership-certificate-06.jpg", 365_000], ["Python-certificate-07.jpg", 2.6 * MB], ["Data-certificate-08.jpg", 439_000], ["Ethics-transcript-09.pdf", 420_000], ["Accounting-certificate-10.jpg", 513_000], ["Algorithms-certificate-11.jpg", 550_000], ["Design-certificate-12.jpg", 587_000], ["Finance-certificate-13.jpg", 624_000], ["Statistics-transcript-14.pdf", 420_000], ["Marketing-certificate-15.jpg", 698_000], ["Leadership-certificate-16.jpg", 735_000], ["Python-certificate-17.jpg", 772_000], ["Data-certificate-18.jpg", 209_000], ["Ethics-transcript-19.pdf", 420_000], ["Accounting-certificate-20.jpg", 283_000], ["Algorithms-certificate-21.jpg", 2.6 * MB], ["Design-certificate-22.jpg", 357_000], ["Finance-certificate-23.jpg", 394_000], ["Statistics-transcript-24.pdf", 420_000], ["Marketing-certificate-25.jpg", 468_000], ["Leadership-certificate-26.jpg", 505_000], ["Python-certificate-27.jpg", 542_000], ["Data-certificate-28.jpg", 2.6 * MB], ["Ethics-transcript-29.pdf", 420_000], ["Accounting-certificate-30.jpg", 653_000], ["Algorithms-certificate-31.jpg", 690_000], ["Design-certificate-32.jpg", 727_000], ["Finance-certificate-33.jpg", 764_000], ["Statistics-transcript-34.pdf", 420_000], ["Marketing-certificate-35.jpg", 2.6 * MB], ["Leadership-certificate-36.jpg", 275_000], ["Python-certificate-37.jpg", 312_000], ["Data-certificate-38.jpg", 349_000], ["Ethics-transcript-39.pdf", 420_000], ["Accounting-certificate-40.jpg", 423_000]], 30),
+      ],
       HOME: [doc("maya", "HOME", "Rental agreement", [["lease.pdf", 1.8 * MB]], 60)],
       c_vehicle: [doc("maya", "c_vehicle", "Car insurance", [["policy.pdf", 700_000]], 15)],
     },
